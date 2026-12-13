@@ -100,10 +100,10 @@ public class TvSettingsActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
-    // See TvMainActivity for why both of these are needed: TMessagesProj's manifest enables the
-    // Android 13+ predictive-back dispatcher app-wide, which bypasses onKeyDown(KEYCODE_BACK)
-    // above on some TVs/OS versions. Without a callback here, the system still finishes the
-    // Activity by default (same end result), but skips our custom slide-out transition.
+    // Both of these are needed: TMessagesProj's manifest enables the Android 13+ predictive-back
+    // dispatcher app-wide (android:enableOnBackInvokedCallback), which bypasses
+    // onKeyDown(KEYCODE_BACK) above on some TVs/OS versions. Without a callback here, the system
+    // still finishes the Activity by default (same end result), but skips our slide-out transition.
     @Override
     public void onBackPressed() {
         closeWithTransition();

@@ -6,4 +6,11 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowFullscreen">true</item>
     </style>
+
+    <!-- Bot connection and matches: the same dark background, so going from one to the other
+         (and the window behind the page while it loads) doesn't flash another color. -->
+    <style name="TvTheme.Matches">
+        <item name="android:windowBackground">#080B13</item>
+        <item name="android:colorBackground">#080B13</item>
+    </style>
 </resources>

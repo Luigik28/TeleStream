@@ -67,5 +67,6 @@ public class TvLaunchActivity extends Activity {
             : TvLoginActivity.class;
         startActivity(new Intent(this, target));
         finish();
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 }

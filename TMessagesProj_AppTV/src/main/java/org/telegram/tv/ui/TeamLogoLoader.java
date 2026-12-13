@@ -1,11 +1,5 @@
 package org.telegram.tv.ui;
 
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.widget.ImageView;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
@@ -18,59 +12,49 @@ import java.net.URLEncoder;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
- * Async team logo loader backed by TheSportsDB v1 free API.
+ * Finds team badge images on TheSportsDB (v1 free API), for the matches screen: the page
+ * draws them itself, so only the image URL is looked up here.
  *
- * Call {@link #load} from the main thread; callbacks are delivered on the main thread.
- * Call {@link #shutdown} in onDestroy to release the thread pool.
+ * Team names come from the bot in Italian ("Inter", "Milan"…): {@link #NAME_MAP} turns the
+ * common ones into TheSportsDB's names. Call {@link #shutdown} in onDestroy.
  */
 public final class TeamLogoLoader {
 
     private static final String TAG = "TeamLogoLoader";
 
-    private final Map<String, Bitmap> cache = new ConcurrentHashMap<>();
-    // tracks keys currently in-flight or successfully loaded, to avoid duplicate/redundant
-    // fetches — but NOT keys that failed, so a later load() call (e.g. on the next events-list
-    // rebuild) retries instead of being stuck showing initials forever after one bad request.
-    private final Set<String> requested = ConcurrentHashMap.newKeySet();
-    // Bounded so a list with many events doesn't fire dozens of HTTP requests at once and
-    // self-congest (which was itself a source of the timeouts causing failed loads).
+    private final Map<String, String> urlCache = new ConcurrentHashMap<>();
+    // Bounded so a list with many events doesn't fire dozens of HTTP requests at once.
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
-    private final float density;
-
-    public TeamLogoLoader(float density) {
-        this.density = density;
-    }
-
-    // ─── Public API ────────────────────────────────────────────────────────────
 
     /**
-     * Loads the team badge into {@code iv}. Must be called on the main thread.
-     * Shows an initials badge immediately as a placeholder while the network fetch runs.
+     * Looks up the URL of the team's badge image. {@code callback} runs on the main thread,
+     * with null if the team wasn't found.
      */
-    public void load(String teamName, ImageView iv) {
+    public void resolveBadgeUrl(String teamName, Consumer<String> callback) {
         String key = teamName.toLowerCase(Locale.ROOT).trim();
-
-        Bitmap cached = cache.get(key);
+        String cached = urlCache.get(key);
         if (cached != null) {
-            iv.setImageBitmap(cached);
+            callback.accept(cached);
             return;
         }
-
-        setInitialsBadge(iv, teamName);  // immediate placeholder
-
-        if (!requested.add(key)) return; // already in-flight or already loaded
-
         String normalized = normalize(teamName);
         executor.execute(() -> {
-            if (!fetchFromSportsDb(normalized, key, teamName, iv)) {
-                requested.remove(key); // allow a future load() call to retry
+            String url = null;
+            try {
+                url = findBadgeUrl(normalized);
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "badge URL for [" + normalized + "]: "
+                    + e.getClass().getSimpleName() + " — " + e.getMessage());
             }
+            if (url != null) urlCache.put(key, url);
+            String result = url;
+            AndroidUtilities.runOnUIThread(() -> callback.accept(result));
         });
     }
 
@@ -78,81 +62,51 @@ public final class TeamLogoLoader {
         executor.shutdownNow();
     }
 
-    // ─── Network fetch ─────────────────────────────────────────────────────────
+    // ─── Network ───────────────────────────────────────────────────────────────
 
-    /** @return true if a badge was fetched and applied (permanent success); false if this
-     *  attempt failed and should be retried on a future {@link #load} call. */
-    private boolean fetchFromSportsDb(String normalized, String cacheKey, String displayName, ImageView iv) {
-        try {
-            String encoded = URLEncoder.encode(normalized, "UTF-8");
-            String apiUrl = "https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=" + encoded;
-            android.util.Log.d(TAG, "fetching [" + normalized + "] → " + apiUrl);
+    /** The badge image URL from TheSportsDB, or null if the team or its badge isn't there. */
+    private String findBadgeUrl(String normalized) throws Exception {
+        String encoded = URLEncoder.encode(normalized, "UTF-8");
+        String apiUrl = "https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=" + encoded;
+        android.util.Log.d(TAG, "fetching [" + normalized + "] → " + apiUrl);
 
-            HttpURLConnection conn = openConn(apiUrl);
-            int code = conn.getResponseCode();
-            if (code != 200) {
-                android.util.Log.w(TAG, "API HTTP " + code + " for [" + normalized + "]");
-                return false;
-            }
-
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line);
-            }
-            android.util.Log.d(TAG, "API response for [" + normalized + "]: " + sb.toString().substring(0, Math.min(200, sb.length())));
-
-            JSONObject json = new JSONObject(sb.toString());
-            JSONArray teams = json.optJSONArray("teams");
-            if (teams == null || teams.length() == 0) {
-                android.util.Log.w(TAG, "no match in API for [" + normalized + "]");
-                // Team genuinely isn't in the database — retrying won't help, but it's cheap
-                // enough (one request per list rebuild) not to bother special-casing it.
-                return false;
-            }
-
-            JSONObject team = teams.getJSONObject(0);
-            String badgeUrl = team.optString("strTeamBadge");
-
-            // Free API key "3" often omits strTeamBadge for national teams.
-            // Fall back to the api-football.com CDN using idAPIfootball.
-            if (badgeUrl == null || badgeUrl.isEmpty()) {
-                String apiFootballId = team.optString("idAPIfootball");
-                if (apiFootballId != null && !apiFootballId.isEmpty() && !apiFootballId.equals("0")) {
-                    badgeUrl = "https://media.api-sports.io/football/teams/" + apiFootballId + ".png";
-                    android.util.Log.d(TAG, "no strTeamBadge — trying api-football CDN: " + badgeUrl);
-                } else {
-                    android.util.Log.w(TAG, "no badge URL for [" + normalized + "]");
-                    return false;
-                }
-            }
-
-            android.util.Log.d(TAG, "badge URL: " + badgeUrl);
-            HttpURLConnection imgConn = openConn(badgeUrl);
-            int imgCode = imgConn.getResponseCode();
-            if (imgCode != 200) {
-                android.util.Log.w(TAG, "badge image HTTP " + imgCode + " for [" + normalized + "]");
-                return false;
-            }
-
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            Bitmap bmp = BitmapFactory.decodeStream(imgConn.getInputStream(), null, opts);
-
-            if (bmp != null) {
-                cache.put(cacheKey, bmp);
-                AndroidUtilities.runOnUIThread(() -> iv.setImageBitmap(bmp));
-                android.util.Log.d(TAG, "loaded [" + normalized + "]");
-                return true;
-            } else {
-                android.util.Log.w(TAG, "bitmap decode returned null for [" + normalized + "]");
-                return false;
-            }
-        } catch (Exception e) {
-            android.util.Log.w(TAG, "exception for [" + normalized + "]: "
-                + e.getClass().getSimpleName() + " — " + e.getMessage());
-            return false;
+        HttpURLConnection conn = openConn(apiUrl);
+        int code = conn.getResponseCode();
+        if (code != 200) {
+            android.util.Log.w(TAG, "API HTTP " + code + " for [" + normalized + "]");
+            return null;
         }
+
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        }
+        android.util.Log.d(TAG, "API response for [" + normalized + "]: " + sb.toString().substring(0, Math.min(200, sb.length())));
+
+        JSONObject json = new JSONObject(sb.toString());
+        JSONArray teams = json.optJSONArray("teams");
+        if (teams == null || teams.length() == 0) {
+            android.util.Log.w(TAG, "no match in API for [" + normalized + "]");
+            return null;
+        }
+
+        JSONObject team = teams.getJSONObject(0);
+        String badgeUrl = team.optString("strTeamBadge");
+
+        // Free API key "3" often omits strTeamBadge for national teams.
+        // Fall back to the api-football.com CDN using idAPIfootball.
+        if (badgeUrl == null || badgeUrl.isEmpty()) {
+            String apiFootballId = team.optString("idAPIfootball");
+            if (apiFootballId != null && !apiFootballId.isEmpty() && !apiFootballId.equals("0")) {
+                badgeUrl = "https://media.api-sports.io/football/teams/" + apiFootballId + ".png";
+                android.util.Log.d(TAG, "no strTeamBadge — trying api-football CDN: " + badgeUrl);
+            } else {
+                android.util.Log.w(TAG, "no badge URL for [" + normalized + "]");
+                return null;
+            }
+        }
+        return badgeUrl;
     }
 
     private HttpURLConnection openConn(String urlStr) throws Exception {
@@ -162,41 +116,6 @@ public final class TeamLogoLoader {
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", "TeleStream/1.0 Android");
         return conn;
-    }
-
-    // ─── Initials badge fallback ───────────────────────────────────────────────
-
-    private void setInitialsBadge(ImageView iv, String teamName) {
-        String[] words = teamName.trim().split("\\s+");
-        String initials = words.length >= 2
-            ? ("" + words[0].charAt(0) + words[1].charAt(0)).toUpperCase(Locale.ROOT)
-            : teamName.substring(0, Math.min(2, teamName.length())).toUpperCase(Locale.ROOT);
-
-        int size = dp(44);
-        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bmp);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        paint.setColor(0xFF1A3A5F);
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint);
-
-        paint.setColor(0xFF4FC3F7);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(1));
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f - dp(1), paint);
-
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFFFFFFFF);
-        paint.setTextSize(size * 0.36f);
-        paint.setTextAlign(Paint.Align.CENTER);
-        Paint.FontMetrics fm = paint.getFontMetrics();
-        canvas.drawText(initials, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, paint);
-
-        iv.setImageBitmap(bmp);
-    }
-
-    private int dp(int dp) {
-        return (int) (dp * density + 0.5f);
     }
 
     // ─── Name normalization (Italian bot name → TheSportsDB canonical) ─────────

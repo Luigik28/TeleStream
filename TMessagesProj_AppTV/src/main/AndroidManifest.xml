@@ -104,7 +104,21 @@
             android:name="org.telegram.tv.activity.TvMainActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize"
             android:exported="false"
+            android:theme="@style/TvTheme.Matches" />
+
+        <activity
+            android:name="org.telegram.tv.webapp.TvWebAppActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/TvTheme" />
+
+        <activity
+            android:name="org.telegram.tv.webapp.TvMatchesActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/TvTheme.Matches" />
 
         <activity
             android:name="org.telegram.tv.activity.TvSettingsActivity"

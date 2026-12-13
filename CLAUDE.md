@@ -1,59 +1,162 @@
 # TeleStream
 
-Fork di DrKLO/Telegram, ridotto al solo modulo Android TV.
-
-## Moduli
-- `TMessagesProj` — libreria condivisa (Java + nativo via CMake/NDK)
-- `TMessagesProj_AppTV` — app Android TV, l'unico modulo applicativo del repo
-
-Gli altri moduli ereditati dall'upstream (App, AppStandalone, AppHuawei,
-AppHockeyApp, AppTests) sono stati rimossi: questo repo serve solo per la TV.
-
-## Struttura dell'app TV
-Package `org.telegram.tv` in `TMessagesProj_AppTV/src/main/java`:
-- `login/TvLaunchActivity` — entry point (LEANBACK_LAUNCHER): splash animata,
-  poi va a `TvMainActivity` se l'account è già attivo, altrimenti al login
-- `login/TvLoginActivity` — login via QR code (`exportLoginToken`, zxing)
-- `activity/TvMainActivity` — griglia degli eventi; dialoga con il bot
-  `@CherryStreaming_cbot` tramite `bot/BotSession`
-- `bot/BotSession` — risoluzione del bot, `/start`, join dei canali,
-  mute + archivio; `bot/MessageParser` trasforma i messaggi in `model/StreamEvent`
-- `ui/TeamLogoLoader` (loghi da TheSportsDB v1), `ui/EventStatsLoader`
-  (spettatori della live via `phone.getGroupCall`), `ui/SmoothFocusScrollView`
-  (scroll fluido con il D-PAD)
-- `activity/TvSettingsActivity` — impostazioni
+App Android TV per guardare le partite in streaming offerte dal bot Telegram
+`@CherryStreaming_cbot` (Cherry Sport). È un fork di DrKLO/Telegram ridotto
+al solo modulo TV: della libreria Telegram si usano login, MTProto e il
+contenitore delle mini app; l'interfaccia è tutta nostra.
 
 I testi della UI sono in italiano, scritti direttamente nel codice.
 
-## Aggiornamenti da upstream
-Il remote `upstream` punta a https://github.com/DrKLO/Telegram.git.
-Serve principalmente per tirare giù aggiornamenti di `TMessagesProj`
-(fix di sicurezza, nuove funzionalità Telegram). Sync manuale, nessun
-automatismo — va chiesto esplicitamente.
+## Moduli
+- `TMessagesProj` — libreria Telegram (Java + nativo via CMake/NDK). È
+  identica all'upstream tranne `messenger/BuildVars.java` (`APP_ID` e
+  `APP_HASH` nostri): non modificarla per esigenze della TV, se si può fare
+  nell'app
+- `TMessagesProj_AppTV` — l'app TV, unico modulo applicativo
 
-Al merge (su un branch separato) i conflitti "modify/delete" sui moduli
-rimossi e sul `Dockerfile` si risolvono confermando la cancellazione.
-Git considera `TMessagesProj_AppTV/build.gradle` derivato da quello di
-AppStandalone, quindi le modifiche di upstream a quel file arrivano lì
-come conflitti: vanno portate a mano, tenendo le parti specifiche della TV
-(niente flavor, ABI solo ARM, `applicationId`, dipendenze leanback/zxing).
+Gli altri moduli dell'upstream (App, AppStandalone, AppHuawei, AppHockeyApp,
+AppTests) sono stati rimossi.
+
+## Come funziona l'app
+Il bot non ha un'API: si comporta come con un utente sul telefono, e l'app
+fa al posto suo quello che farebbe l'utente.
+
+1. **Avvio e login** — `login/TvLaunchActivity` (LEANBACK_LAUNCHER) mostra
+   la splash e va a `activity/TvMainActivity` se l'account è attivo,
+   altrimenti a `login/TvLoginActivity` (login con QR code:
+   `exportLoginToken` + zxing).
+2. **Connessione al bot** — `TvMainActivity` con `bot/BotSession`:
+   - risolve il bot e legge l'ultimo messaggio: se è il messaggio degli
+     eventi di oggi apre subito le partite, altrimenti manda `/start`
+   - messaggio "accesso richiesto" con i link dei canali come pulsanti:
+     iscrizione a quelli senza ✅, poi mute e archivio
+   - verifica: il bot chiede di aprire una mini app che vuole un telefono, poi
+     di premere "🔒 SBLOCCA 🔒". L'app apre la mini app da sola in modalità
+     auto-close (`webapp/TvWebAppActivity`, che si finge un telefono), la
+     chiude appena caricata e preme il pulsante callback. Al massimo 2 volte
+     per sessione, una per versione del messaggio; oltre, mostra il messaggio
+     del bot con i suoi pulsanti e decide l'utente
+   - il bot modifica il messaggio in "📌 EVENTI IN PROGRAMMA" con il pulsante
+     "📺 WEB APP": `TvMainActivity` apre `webapp/TvMatchesActivity` e si
+     chiude, così BACK dalle partite esce dall'app
+   - i messaggi arrivano da `NotificationCenter` (`didReceiveNewMessages`,
+     `replaceMessagesObjects` per le modifiche), con un polling ogni 3 s di
+     riserva; dopo 90 s senza risposta compare "Riprova"
+   - l'extra `EXTRA_RESTART_BOT` manda `/start` anche se gli eventi di oggi
+     ci sono già (serve quando l'accesso della mini app scade)
+   - `bot/MessageParser` riconosce i tipi di messaggio ed estrae i pulsanti
+     (`BotAction`: web app, link a mini app, callback, URL)
+3. **Partite** — `TvMatchesActivity` è la schermata principale: la mini app
+   delle partite a tutto schermo con sopra l'interfaccia TV disegnata da
+   `assets/webapp/matches_tv.js` (vedi sotto). Il pulsante ⚙ apre
+   `activity/TvSettingsActivity` (info account, logout).
+
+Package `org.telegram.tv` in `TMessagesProj_AppTV/src/main/java`; inoltre
+`org.telegram.messenger.ApplicationLoaderImpl` (application id per la libreria).
+
+## Mini app sulla TV (`webapp/`)
+`TvWebAppActivity` ospita il `BotWebViewContainer` della libreria
+(`ui/web`) e ne implementa il `Delegate`: se upstream cambia quell'interfaccia
+o il comportamento del contenitore, qui va adeguato.
+- `PhoneSpoof`: la verifica del bot accetta solo telefoni. User agent con
+  "Mobile Safari" e Samsung SM-S911B (Android 14), client hints mobile, e uno
+  script a document start con touch, `pointer: coarse` e schermo 360x640
+- `DpadCursor`: puntatore mosso con il D-PAD, OK tocca, ai bordi scorre
+- `TvDarkTheme`: palette scura passata come `theme_params` alla mini app
+- modalità normale: pagina dentro un "telefono" scalato con testo di aiuto a
+  lato. `isTvLayout()` (usato da `TvMatchesActivity`): tutto schermo, senza
+  cornice né puntatore
+- auto-close (verifica): indipendente dal contenuto, perché la pagina può
+  cambiare. Dopo `web_app_ready` resta aperta almeno 4 s e finché finisce il
+  caricamento, al massimo 15 s; se non è mai pronta chiude dopo 25 s
+- i link che la mini app chiede di aprire non vengono seguiti (sulla TV non
+  c'è dove aprirli)
+- bridge "TeleStreamTvBridge": uno script a document start avvolge
+  `TelegramWebviewProxy.postEvent`; gli eventi `tv_*` arrivano a
+  `onTvEvent()` della sottoclasse
+- `getSettings().setMediaPlaybackRequiresUserGesture`: il contenitore lo
+  mette a true a ogni pagina e lo toglie solo con un tocco. Sulla TV lo
+  toglie `TvMatchesActivity` alla pressione di un tasto, se no il video
+  resta in pausa
+- in debug `SharedConfig.debugWebView` abilita il debug remoto del WebView
+- non loggare mai initData: gli URL si loggano senza fragment (`stripFragment`)
+
+### Interfaccia delle partite (`assets/webapp/matches_tv.js`)
+La mini app è di terzi (cherrytelegram.app/telegram-app/app-free) e può
+cambiare in qualsiasi momento: lo script non legge l'HTML per i dati, ma
+osserva le risposte JSON di `fetch`/XHR della pagina e la pilota cliccando i
+suoi pulsanti, con alternative per testo quando gli id non ci sono.
+- API viste finora: `/telegram-app/bootstrap` (POST, `Authorization: tma
+  <initData>`), `/telegram-app/eventi-free` (lista: `canale`, `competizione`
+  con emoji dello sport, `data`, `live`, `titolo`),
+  `/telegram-app/stream-free?canale=` (link HLS; `&metadata_only=1` per
+  aggiornare), `/telegram-app/viewers-count?canale=`
+- player JW Player 8 (`jwplayer('jw-container')`); a tutto schermo con
+  `setFullscreen(true)`, altrimenti con una classe CSS nostra
+- elementi della pagina usati: `#open-event-list-btn` ("Eventi"),
+  `#refresh-events-btn`, `#event-panel-refresh`, `#restart-stream-btn`,
+  `.event-play-btn` con aria-label "Riproduci <titolo>"
+- UI in uno shadow root chiuso su `<tv-ui>`. Stati: boot, list (griglia "In
+  diretta" / "Più tardi", filtri per sport, Aggiorna, Pagina originale, ⚙),
+  starting, player (banner, cambio partita con CH+/CH−, striscia con OK,
+  ripresa automatica se il video si blocca), error
+- modalità `tv` (tasti allo script) o `pointer` (pagina originale col
+  puntatore: MENU o "Pagina originale"; ci va da sola se dopo 20 s non ha
+  visto eventi, e lato nativo se lo script non si fa vivo in 15 s)
+- protocollo:
+  - JS → nativo: `tv_mode`, `tv_logo`, `tv_toast`, `tv_settings`,
+    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_log`
+  - nativo → JS: `window.__tvKey(nome, repeat)` (true se il tasto è stato
+    usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`
+  - i nomi dei tasti li assegna `TvMatchesActivity.keyName()`
+- accesso rifiutato (`START_PARAM_EXPIRED`, `INITDATA_EXPIRED`,
+  `INITDATA_MISSING`…): `tv_reopen` torna a `TvMainActivity`, con
+  `restart_bot` per i codici `START_PARAM_*`. Lo fa da solo al massimo una
+  volta ogni 3 minuti, poi aspetta OK
+- loghi: `ui/TeamLogoLoader` cerca l'URL su TheSportsDB v1 (nomi italiani
+  mappati in `NAME_MAP`); senza logo restano le iniziali
+- localStorage della pagina: `tv_team_logos` (cache dei loghi),
+  `tv_last_watched` (ultima partita vista), `tv_auto_reopen` (ultima
+  riapertura automatica)
+
+## Problemi noti
+- TheSportsDB risponde HTTP 403 a ogni richiesta dalla TV, quindi i loghi
+  sono sempre le iniziali. Causa non ancora trovata.
+- La verifica automatica completa (giorno nuovo, `/start`, verifica, sblocco)
+  e la ripartenza con `restart_bot` non sono ancora state provate dall'inizio
+  alla fine.
+
+## Aggiornamenti da upstream
+Il remote `upstream` punta a https://github.com/DrKLO/Telegram.git e serve
+per gli aggiornamenti di `TMessagesProj` (fix di sicurezza, novità
+Telegram). Sync manuale, solo se chiesto esplicitamente, su un branch
+separato.
+- conflitti "modify/delete" sui moduli rimossi e sul `Dockerfile`: si
+  conferma la cancellazione
+- `BuildVars.java`: tenere `APP_ID` e `APP_HASH` nostri
+- Git considera `TMessagesProj_AppTV/build.gradle` derivato da quello di
+  AppStandalone, quindi le modifiche di upstream lì arrivano come conflitti:
+  vanno portate a mano, tenendo le parti della TV (niente flavor, ABI solo
+  ARM, `applicationId`, dipendenze leanback/zxing/webkit)
+- `androidx.webkit` nell'app deve avere la stessa versione della libreria
+  (la libreria lo dichiara `implementation`, quindi l'app lo ridichiara)
+- dopo il merge, controllare che `webapp/` compili e che la mini app si apra
+  ancora (vedi `BotWebViewContainer` sopra)
 
 ## Ambiente di sviluppo
 In locale su Mac mini (Apple Silicon M6, 12 core, 16 GB RAM, SSD 228 GB,
 macOS 27). IDE: Android Studio con il plugin Claude Code (si usa anche
-VS Code). Il vecchio server remoto Hetzner non si usa più.
+VS Code).
 
 ### Toolchain
 Fornita da Android Studio, non ci sono JDK o SDK installati a parte:
-- JDK: il JBR incluso in Android Studio
-  (`/Applications/Android Studio.app/Contents/jbr/Contents/Home`) è un
-  JDK 25, troppo nuovo per Gradle 8.13. Per Gradle si usa il JBR 21
-  scaricato da Android Studio in `~/Library/Java/JavaVirtualMachines/jbr-21.0.11`
-  (in Android Studio: Settings → Build, Execution, Deployment → Build Tools
-  → Gradle → Gradle JDK)
-- Android SDK: `~/Library/Android/sdk` (Android Studio scrive il path in
-  `local.properties`, che è ignorato da git)
-- Componenti SDK necessari: `platforms;android-36`, `build-tools;36.0.0`,
+- JDK: il JBR incluso in Android Studio è un JDK 25, troppo nuovo per Gradle
+  8.13. Per Gradle si usa il JBR 21 in
+  `~/Library/Java/JavaVirtualMachines/jbr-21.0.11` (in Android Studio:
+  Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK)
+- Android SDK: `~/Library/Android/sdk` (path in `local.properties`, ignorato
+  da git)
+- componenti SDK: `platforms;android-36`, `build-tools;36.0.0`,
   `ndk;27.2.12479018`, `cmake;3.22.1`, `platform-tools`
 
 ### Versioni fissate
@@ -63,25 +166,29 @@ non accettare l'AGP Upgrade Assistant che Android Studio propone all'apertura.
 - compileSdk / targetSdk 36, minSdk 23, build-tools 36.0.0
 - NDK 27.2.12479018, CMake 3.22.1, ABI solo `arm64-v8a` e `armeabi-v7a`
 
-### Stringhe
+### Stringhe e risorse
 Dalla 13.x upstream non usa più le stringhe come risorse Android: il plugin
-`org.telegram.build-app-plugin` (in `buildSrc`) prende i `values*/strings.xml`
-della libreria e dell'app TV, li impacchetta come asset `.pack` letti da
-`LocaleController`, e in release li scarta dalle risorse (`tools:discard`).
-Quindi nell'app TV:
-- leggere sempre con `LocaleController.getString(...)`, mai con
-  `getString()`/`setText(R.string...)` di Android o `android:text="@string/..."`
-  nei layout (lì solo `tools:text`)
-- le stringhe della libreria sono in `org.telegram.messenger.R`, quelle TV in
-  `org.telegram.messenger.tv.R` (R non transitivo)
-- le stringhe usate dal manifest (`app_name`) stanno in `res/values/app_name.xml`,
-  non in `strings.xml`
+`org.telegram.build-app-plugin` (in `buildSrc`) impacchetta i
+`values*/strings.xml` della libreria e dell'app come asset `.pack` letti da
+`LocaleController`, e in release li scarta dalle risorse. Quindi:
+- la maggior parte dei testi è scritta direttamente nel codice; le poche
+  stringhe in `strings.xml` si leggono solo con `LocaleController.getString(...)`,
+  mai con `getString()`/`setText(R.string...)` di Android o
+  `android:text="@string/..."` nei layout (lì solo `tools:text`)
+- R non transitivo: stringhe della libreria in `org.telegram.messenger.R`,
+  quelle TV in `org.telegram.messenger.tv.R`
+- `app_name` (usata dal manifest) sta in `res/values/app_name.xml`
+- le schermate sono quasi tutte costruite in codice; layout XML solo per
+  splash e login
+- tema `TvTheme` (parent `Theme.Leanback`, l'unico uso di leanback);
+  `TvTheme.Matches` (sfondo `#080B13`) per bot e partite, così il passaggio
+  tra le due non lampeggia
 
 ### Primo setup
-I submodule vanno inizializzati prima di aprire il progetto: senza,
-il sync Gradle fallisce (`settings.gradle` include `TMessagesProj/lib/jlatexmath`
-e `TMessagesProj_Modules/media`) e mancano i sorgenti nativi (ffmpeg, boringssl,
-tgcalls, td, ecc.).
+I submodule vanno inizializzati prima di aprire il progetto: senza, il sync
+Gradle fallisce (`settings.gradle` include `TMessagesProj/lib/jlatexmath` e
+`TMessagesProj_Modules/media`) e mancano i sorgenti nativi (ffmpeg,
+boringssl, tgcalls, td, ecc.).
 
     git submodule update --init --recursive --depth=1
 
@@ -95,14 +202,33 @@ impostato e `adb` non è nel PATH:
     export PATH="$HOME/Library/Android/sdk/platform-tools:$PATH"
     ./gradlew :TMessagesProj_AppTV:assembleDebug
 
-Varianti disponibili: debug, release. Nessun product flavor.
-APK in `TMessagesProj_AppTV/build/outputs/apk/<variante>/`.
+Varianti: debug, release, nessun product flavor. APK in
+`TMessagesProj_AppTV/build/outputs/apk/<variante>/`. Entrambe firmano con
+`TMessagesProj/config/release.keystore`, credenziali `RELEASE_*` in
+`gradle.properties`.
 
-Entrambe le varianti firmano con `TMessagesProj/config/release.keystore`,
-con le credenziali `RELEASE_*` in `gradle.properties`.
+Dopo modifiche a `matches_tv.js`: `node --check` sul file prima della build.
 
-## Deploy
-Si testa su TV Android fisiche via adb: in rete locale con
-`adb connect <ip-tv>:5555` (debug di rete attivo nelle opzioni
-sviluppatore della TV), oppure via USB. Dopo l'`adb connect` la TV
-compare anche nel selettore dei dispositivi di Android Studio.
+## Test sulla TV
+TV di test: Sony BRAVIA, Android 12 (API 31), WebView 158, schermo 1920x1080
+a densità 2 (la pagina vede 960x540 px CSS). In rete locale
+(attualmente 192.168.1.74) con il debug di rete attivo nelle opzioni
+sviluppatore:
+
+    adb connect <ip-tv>:5555
+    adb install -r TMessagesProj_AppTV/build/outputs/apk/debug/TMessagesProj_AppTV-debug.apk
+    adb shell am start -W --user 0 -n org.telegram.messenger.tv/org.telegram.tv.login.TvLaunchActivity
+
+Dopo l'install il primo `am start` a volte non porta l'app in primo piano:
+ripeterlo. Dopo l'`adb connect` la TV compare anche nel selettore dei
+dispositivi di Android Studio.
+
+- log: `adb logcat -s TvMain BotSession TvWebApp TeamLogoLoader`
+- tasti: `adb shell input keyevent DPAD_UP|DPAD_CENTER|BACK|MENU|…`;
+  schermate con `adb exec-out screencap -p > file.png`
+- pagina della mini app (solo debug):
+  `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>` (pid
+  da `adb shell pidof org.telegram.messenger.tv`), poi `chrome://inspect`
+  sul Mac o un client CDP su `localhost:9222`
+- in debug, MENU sulla schermata di connessione rimanda `/start` al bot
+  (rifà tutta la verifica)

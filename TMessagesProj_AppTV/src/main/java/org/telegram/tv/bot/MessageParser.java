@@ -3,7 +3,6 @@ package org.telegram.tv.bot;
 import org.telegram.messenger.MessageObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_keyboard;
-import org.telegram.tv.model.StreamEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,9 +48,9 @@ public final class MessageParser {
     }
 
     /**
-     * An "events" message has at least one invite link as a text-url entity in its body.
-     * Access-required messages are detected first (they use reply markup buttons, not text entities),
-     * so reaching this check means the entity-level links are event entries.
+     * The "events" message the bot sends once access is unlocked ("📌 EVENTI IN PROGRAMMA"): its
+     * text links each event to a channel (invite links as text-url entities), and its keyboard
+     * has the matches mini app. Access-required messages carry their links as buttons instead.
      */
     public static boolean isEventsMessage(MessageObject msg) {
         if (msg.messageOwner.entities == null) return false;
@@ -60,6 +59,152 @@ public final class MessageParser {
                     && isInviteLink(((TLRPC.TL_messageEntityTextUrl) e).url)) return true;
         }
         return false;
+    }
+
+    // ─── Bot actions (buttons the TV shows to the user) ─────────────────────────
+
+    /** A button of the bot's message that needs the user: mini apps, callbacks, links. */
+    public static final class BotAction {
+        public enum Kind {
+            /** Inline web_app button: mini app opened via messages.requestWebView. */
+            WEB_APP,
+            /** t.me/<bot>/<app>?startapp=… or t.me/<bot>?startapp=… link button. */
+            MINI_APP_LINK,
+            /** Callback button (e.g. "🔄 Aggiorna"): messages.getBotCallbackAnswer. */
+            CALLBACK,
+            /** Any other link, shown but not openable on the TV. */
+            URL
+        }
+
+        public final Kind kind;
+        public final String text;
+        public final String url;       // WEB_APP, MINI_APP_LINK, URL
+        public final byte[] data;      // CALLBACK
+        public final String botUsername, appName, startParam; // MINI_APP_LINK (appName null = main app)
+
+        BotAction(Kind kind, String text, String url, byte[] data,
+                  String botUsername, String appName, String startParam) {
+            this.kind = kind;
+            this.text = text;
+            this.url = url;
+            this.data = data;
+            this.botUsername = botUsername;
+            this.appName = appName;
+            this.startParam = startParam;
+        }
+
+        /** Looks like the bot's "check again" button (refresh/verify), by its label. */
+        public boolean isRefresh() {
+            if (kind != Kind.CALLBACK || text == null) return false;
+            String t = text.toLowerCase(java.util.Locale.ROOT);
+            return t.contains("🔄") || t.contains("↻") || t.contains("🔃") || t.contains("aggiorn")
+                || t.contains("refresh") || t.contains("verific") || t.contains("controll")
+                || t.contains("check") || t.contains("sblocc") || t.contains("unlock")
+                || t.contains("🔒") || t.contains("🔓");
+        }
+
+        public boolean isMiniApp() {
+            return kind == Kind.WEB_APP || kind == Kind.MINI_APP_LINK;
+        }
+    }
+
+    /** First mini app button (WEB_APP or MINI_APP_LINK), or null. */
+    public static BotAction findMiniApp(List<BotAction> actions) {
+        for (BotAction a : actions) if (a.isMiniApp()) return a;
+        return null;
+    }
+
+    /**
+     * The button that makes the bot check again (e.g. "🔒 SBLOCCA 🔒", "🔄 AGGIORNA"): the last
+     * callback whose label says so, else the last callback of the keyboard. Null if none.
+     */
+    public static BotAction findRefresh(List<BotAction> actions) {
+        BotAction lastCallback = null;
+        for (int i = actions.size() - 1; i >= 0; i--) {
+            BotAction a = actions.get(i);
+            if (a.kind != BotAction.Kind.CALLBACK) continue;
+            if (a.isRefresh()) return a;
+            if (lastCallback == null) lastCallback = a;
+        }
+        return lastCallback;
+    }
+
+    private static final Pattern MINI_APP_LINK = Pattern.compile(
+        "^(?:https?://)?(?:t|telegram)\\.me/([A-Za-z][A-Za-z0-9_]{3,31})(?:/([A-Za-z0-9_]+))?/?\\?(?:.*&)?startapp(?:=([^&#]*))?",
+        Pattern.CASE_INSENSITIVE);
+    private static final Pattern MINI_APP_PATH_LINK = Pattern.compile(
+        "^(?:https?://)?(?:t|telegram)\\.me/([A-Za-z][A-Za-z0-9_]{3,31})/([A-Za-z0-9_]+)/?(?:[?#].*)?$",
+        Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The buttons of {@code msg} the user has to act on, in keyboard order. Channel invite
+     * links are left out: {@link BotSession} joins those by itself.
+     */
+    public static List<BotAction> extractActions(MessageObject msg) {
+        List<BotAction> actions = new ArrayList<>();
+        if (msg == null || msg.messageOwner == null
+                || !(msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return actions;
+        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup).rows) {
+            for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
+                BotAction a = toAction(btn);
+                if (a != null) actions.add(a);
+            }
+        }
+        return actions;
+    }
+
+    private static BotAction toAction(TL_keyboard.KeyboardInlineButton btn) {
+        if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeWebView) {
+            String url = ((TL_keyboard.TL_inlineButtonTypeWebView) btn.type).url;
+            return new BotAction(BotAction.Kind.WEB_APP, btn.text, url, null, null, null, null);
+        }
+        if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeCallback) {
+            byte[] data = ((TL_keyboard.TL_inlineButtonTypeCallback) btn.type).data;
+            return new BotAction(BotAction.Kind.CALLBACK, btn.text, null, data, null, null, null);
+        }
+        String url = null;
+        if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeUrl) {
+            url = ((TL_keyboard.TL_inlineButtonTypeUrl) btn.type).url;
+        } else if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeUrlAuth) {
+            url = ((TL_keyboard.TL_inlineButtonTypeUrlAuth) btn.type).url;
+        }
+        if (url == null || isInviteLink(url)) return null;
+        Matcher m = MINI_APP_LINK.matcher(url);
+        if (m.find()) {
+            return new BotAction(BotAction.Kind.MINI_APP_LINK, btn.text, url, null,
+                m.group(1), m.group(2), m.group(3) != null ? android.net.Uri.decode(m.group(3)) : null);
+        }
+        m = MINI_APP_PATH_LINK.matcher(url);
+        if (m.find()) {
+            return new BotAction(BotAction.Kind.MINI_APP_LINK, btn.text, url, null,
+                m.group(1), m.group(2), null);
+        }
+        return new BotAction(BotAction.Kind.URL, btn.text, url, null, null, null, null);
+    }
+
+    /** Every button of the message with its type and target, for logcat. */
+    public static String describeMarkup(MessageObject msg) {
+        if (!(msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) {
+            return "(no inline keyboard)";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup).rows) {
+            for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
+                sb.append("\n  [").append(btn.type == null ? "null" : btn.type.getClass().getSimpleName())
+                  .append("] \"").append(btn.text).append('"');
+                if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeUrl) {
+                    sb.append(" -> ").append(((TL_keyboard.TL_inlineButtonTypeUrl) btn.type).url);
+                } else if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeWebView) {
+                    sb.append(" -> ").append(((TL_keyboard.TL_inlineButtonTypeWebView) btn.type).url);
+                } else if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeUrlAuth) {
+                    sb.append(" -> ").append(((TL_keyboard.TL_inlineButtonTypeUrlAuth) btn.type).url);
+                } else if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeCallback) {
+                    byte[] d = ((TL_keyboard.TL_inlineButtonTypeCallback) btn.type).data;
+                    sb.append(" data=").append(d == null ? "null" : new String(d, java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return sb.toString();
     }
 
     // ─── Content extraction ────────────────────────────────────────────────────
@@ -82,115 +227,5 @@ public final class MessageParser {
             }
         }
         return urls;
-    }
-
-    /** Parses all StreamEvents from the bot's events calendar message. */
-    public static List<StreamEvent> parseEventsMessage(MessageObject msg) {
-        List<StreamEvent> events = new ArrayList<>();
-        if (msg.messageOwner == null || msg.messageOwner.message == null) return events;
-
-        String text = msg.messageOwner.message;
-        List<TLRPC.MessageEntity> entities = msg.messageOwner.entities;
-        if (entities == null || entities.isEmpty()) return events;
-
-        // Build line-start offsets for offset→line lookup
-        String[] lines = text.split("\n", -1);
-        int[] lineStarts = new int[lines.length];
-        int pos = 0;
-        for (int i = 0; i < lines.length; i++) {
-            lineStarts[i] = pos;
-            pos += lines[i].length() + 1;
-        }
-
-        Pattern timePattern = Pattern.compile("\\((\\d{2}/\\d{2})\\)\\s+(\\d{2}:\\d{2})");
-
-        for (TLRPC.MessageEntity entity : entities) {
-            if (!(entity instanceof TLRPC.TL_messageEntityTextUrl)) continue;
-            String url = ((TLRPC.TL_messageEntityTextUrl) entity).url;
-            if (!isInviteLink(url)) continue;
-
-            int offset = entity.offset;
-            int end = Math.min(offset + entity.length, text.length());
-            String eventName = text.substring(offset, end).trim();
-
-            // Find entity's line index
-            int entityLineIdx = 0;
-            for (int i = 0; i < lineStarts.length; i++) {
-                if (lineStarts[i] <= offset) entityLineIdx = i;
-                else break;
-            }
-
-            // Search backward for the category line (emoji + uppercase name)
-            String category = "";
-            for (int i = entityLineIdx - 1; i >= 0; i--) {
-                String line = lines[i].trim();
-                if (line.isEmpty()) continue;
-                if (looksLikeCategory(line)) {
-                    category = stripLeadingSymbols(line);
-                    break;
-                }
-            }
-
-            // Search forward for "(DD/MM) HH:MM"
-            String time = "";
-            for (int i = entityLineIdx + 1; i < lines.length; i++) {
-                String line = lines[i].trim();
-                if (line.isEmpty()) break;
-                Matcher m = timePattern.matcher(line);
-                if (m.find()) { time = m.group(1) + " " + m.group(2); break; }
-                // Stop if another invite-link entity starts on this line
-                boolean hasUrl = false;
-                for (TLRPC.MessageEntity ent : entities) {
-                    if (ent instanceof TLRPC.TL_messageEntityTextUrl
-                            && ent.offset >= lineStarts[i]
-                            && ent.offset < lineStarts[i] + lines[i].length()) {
-                        hasUrl = true;
-                        break;
-                    }
-                }
-                if (hasUrl) break;
-            }
-
-            if (time.isEmpty()) continue; // promo/footer links have no time — skip
-            events.add(new StreamEvent(category, eventName, time, url));
-        }
-        return events;
-    }
-
-    /**
-     * Splits an event name into [teamA, teamB] on common separators.
-     * Returns null if no separator is found (non-match event, e.g. F1 race).
-     */
-    public static String[] parseTeams(String eventName) {
-        for (String sep : new String[]{" vs ", " VS ", " – ", " — ", " - "}) {
-            int i = eventName.indexOf(sep);
-            if (i > 0 && i < eventName.length() - sep.length()) {
-                return new String[]{
-                    eventName.substring(0, i).trim(),
-                    eventName.substring(i + sep.length()).trim()
-                };
-            }
-        }
-        return null;
-    }
-
-    // ─── Private helpers ───────────────────────────────────────────────────────
-
-    private static boolean looksLikeCategory(String line) {
-        if (line.isEmpty()) return false;
-        int cp = line.codePointAt(0);
-        if (cp > 0x2000) return true; // starts with emoji
-        String letters = line.replaceAll("[^a-zA-Z]", "");
-        return letters.length() >= 3 && letters.equals(letters.toUpperCase());
-    }
-
-    private static String stripLeadingSymbols(String line) {
-        int i = 0;
-        while (i < line.length()) {
-            int cp = line.codePointAt(i);
-            if (Character.isLetter(cp) || cp > 0x2000) break; // stop at letter or emoji
-            i += Character.charCount(cp);
-        }
-        return line.substring(i).trim();
     }
 }

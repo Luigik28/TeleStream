@@ -8,7 +8,6 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_keyboard;
-import org.telegram.tv.model.StreamEvent;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -17,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Encapsulates all Telegram API networking for the bot session:
- * username resolution, history check, /start, channel joining, mute+archive.
+ * username resolution, history check, /start, channel joining, mute+archive, callback buttons.
  *
  * All {@link Listener} callbacks are delivered on the main thread.
  */
@@ -25,12 +24,17 @@ public final class BotSession {
 
     public interface Listener {
         void onStatus(String message);
-        /** Bot sent /start; waiting for the user to act on their phone. */
-        void onWaitingForPhone();
-        /** All access-required channels processed; still waiting for phone confirmation. */
+        /** /start sent (or today's message is being handled): waiting for the bot. */
+        void onWaitingForBot();
+        /** All access-required channels joined, muted and archived. */
         void onChannelsProcessed();
-        /** Events calendar is ready to display. */
-        void onEventsReady(MessageObject msg, List<StreamEvent> events);
+        /** Access unlocked: the bot's events message, with its matches mini app button. */
+        void onMatchesReady(MessageObject msg, MessageParser.BotAction miniApp);
+        /**
+         * The bot's latest message has buttons for the user (mini apps, refresh callbacks,
+         * links). May be called again for the same message, also after it's edited.
+         */
+        void onBotActions(MessageObject msg, List<MessageParser.BotAction> actions);
     }
 
     private static final String TAG = "BotSession";
@@ -45,6 +49,11 @@ public final class BotSession {
     private boolean startSent = false;
     private TLRPC.InputPeer botPeer = null;
     private int lastSeenMessageId = 0;
+    /** id:edit_date of the access-required message whose channels were last joined. */
+    private String processedAccessVersion = null;
+    private String lastLoggedVersion = null;
+    /** Send /start as soon as the bot is resolved, even if today's events are there. */
+    private boolean startOnResolve = false;
 
     public BotSession(int account, String botUsername, Listener listener) {
         this.account     = account;
@@ -55,6 +64,16 @@ public final class BotSession {
     // ─── Public API ────────────────────────────────────────────────────────────
 
     public void start() {
+        start(false);
+    }
+
+    /**
+     * @param sendStart send /start right away (restarts the bot's access flow, e.g. when the
+     *                  matches mini app says the access expired) instead of reusing today's
+     *                  messages.
+     */
+    public void start(boolean sendStart) {
+        startOnResolve = sendStart;
         listener.onStatus("Connessione…");
         resolveBot();
     }
@@ -64,8 +83,18 @@ public final class BotSession {
         dialogId          = 0;
         botPeer           = null;
         lastSeenMessageId = 0;
+        processedAccessVersion = null;
         listener.onStatus("Connessione…");
         resolveBot();
+    }
+
+    /** Sends /start again even if today's events are already there: restarts the bot flow. */
+    public void forceStart() {
+        if (dialogId == 0) return;
+        startSent = false;
+        processedAccessVersion = null;
+        sendStart();
+        listener.onWaitingForBot();
     }
 
     /** The bot's dialog ID; 0 until {@link #start()} resolves the username. */
@@ -82,36 +111,86 @@ public final class BotSession {
     public boolean handleMessage(MessageObject msg) {
         // Track the highest processed message ID so polling skips already-handled messages.
         lastSeenMessageId = Math.max(lastSeenMessageId, msg.messageOwner.id);
-        if (msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup) {
-            TLRPC.TL_replyInlineMarkup markup = (TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup;
-            for (TL_keyboard.KeyboardInlineButtonRow row : markup.rows) {
-                for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
-                    android.util.Log.d(TAG, "button type=" + btn.getClass().getSimpleName() + " text=" + btn.text);
-                }
-            }
+        String logKey = msg.messageOwner.id + ":" + msg.messageOwner.edit_date;
+        if (!logKey.equals(lastLoggedVersion)) { // polling re-reads the same message every few s
+            lastLoggedVersion = logKey;
+            android.util.Log.d(TAG, "handleMessage id=" + msg.messageOwner.id
+                + " edit_date=" + msg.messageOwner.edit_date + " text=" +
+                (msg.messageOwner.message != null
+                    ? msg.messageOwner.message.substring(0, Math.min(80, msg.messageOwner.message.length()))
+                    : "null")
+                + MessageParser.describeMarkup(msg));
         }
-        android.util.Log.d(TAG, "handleMessage text=" +
-            (msg.messageOwner.message != null
-                ? msg.messageOwner.message.substring(0, Math.min(80, msg.messageOwner.message.length()))
-                : "null"));
 
-        if (MessageParser.isAccessRequiredMessage(msg)) {
-            List<String> urls = MessageParser.extractChannelUrlsFromMarkup(msg);
-            android.util.Log.d(TAG, "access required — " + urls.size() + " canali");
-            listener.onStatus("Elaborazione " + urls.size() + " canali…");
-            processChannelsSequentially(urls, 0, () -> listener.onChannelsProcessed());
+        List<MessageParser.BotAction> actions = MessageParser.extractActions(msg);
+        if (MessageParser.isEventsMessage(msg)) {
+            MessageParser.BotAction miniApp = MessageParser.findMiniApp(actions);
+            if (miniApp != null) {
+                listener.onMatchesReady(msg, miniApp);
+                return true;
+            }
+            // No mini app (the bot changed its message?): show its buttons, don't join the
+            // channels it links to.
+            if (actions.isEmpty()) return false;
+            listener.onBotActions(msg, actions);
             return true;
         }
-        if (MessageParser.isEventsMessage(msg)) {
-            List<StreamEvent> events = MessageParser.parseEventsMessage(msg);
-            android.util.Log.d(TAG, "events parsed: " + events.size());
-            if (!events.isEmpty()) {
-                listener.onEventsReady(msg, events);
+        if (MessageParser.isAccessRequiredMessage(msg)) {
+            List<String> urls = MessageParser.extractChannelUrlsFromMarkup(msg);
+            String version = msg.messageOwner.id + ":" + msg.messageOwner.edit_date;
+            if (!urls.isEmpty() && !version.equals(processedAccessVersion)) {
+                processedAccessVersion = version;
+                android.util.Log.d(TAG, "access required — " + urls.size() + " canali");
+                processChannelsSequentially(urls, 0, () -> {
+                    listener.onChannelsProcessed();
+                    if (!actions.isEmpty()) listener.onBotActions(msg, actions);
+                });
                 return true;
             }
         }
+        if (!actions.isEmpty()) {
+            listener.onBotActions(msg, actions);
+            return true;
+        }
         android.util.Log.d(TAG, "message not recognized");
         return false;
+    }
+
+    /**
+     * Presses a callback button of {@code msg} (e.g. the bot's "refresh"). {@code onAnswer}
+     * gets the bot's toast/alert text (or an error), possibly null. The bot usually reacts by
+     * editing the message or sending a new one, so the chat is polled again shortly after.
+     */
+    public void pressCallback(MessageObject msg, byte[] data, java.util.function.Consumer<String> onAnswer) {
+        if (botPeer == null) { onAnswer.accept("Bot non ancora pronto"); return; }
+        TLRPC.TL_messages_getBotCallbackAnswer req = new TLRPC.TL_messages_getBotCallbackAnswer();
+        req.peer = botPeer;
+        req.msg_id = msg.getId();
+        req.data = data;
+        req.flags |= 1;
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
+            AndroidUtilities.runOnUIThread(() -> {
+                String answer = null;
+                if (response instanceof TLRPC.TL_messages_botCallbackAnswer) {
+                    TLRPC.TL_messages_botCallbackAnswer a = (TLRPC.TL_messages_botCallbackAnswer) response;
+                    android.util.Log.d(TAG, "callback answer: message=" + a.message + " alert=" + a.alert + " url=" + a.url);
+                    answer = a.message;
+                } else if (error != null) {
+                    android.util.Log.w(TAG, "callback error: " + error.text);
+                    // BOT_RESPONSE_TIMEOUT: the bot didn't answer the query in time, but it
+                    // may still have acted on it (edited/sent a message).
+                    if (!"BOT_RESPONSE_TIMEOUT".equals(error.text)) answer = "Errore: " + error.text;
+                }
+                onAnswer.accept(answer);
+                handler.postDelayed(this::pollForNewMessage, 1200);
+                handler.postDelayed(this::pollForNewMessage, 4000);
+            })
+        );
+    }
+
+    /** The resolved bot user, or null until {@link #start()} has resolved it. */
+    public TLRPC.User getBotUser() {
+        return dialogId == 0 ? null : MessagesController.getInstance(account).getUser(dialogId);
     }
 
     // ─── Bot resolution + history check ────────────────────────────────────────
@@ -139,7 +218,13 @@ public final class BotSession {
                     peer.user_id     = dialogId;
                     peer.access_hash = botUser != null ? botUser.access_hash : 0;
                     botPeer = peer;
-                    checkLastMessageAndProceed(peer);
+                    if (startOnResolve) {
+                        startOnResolve = false;
+                        android.util.Log.d(TAG, "restarting the bot flow — sending /start");
+                        forceStart();
+                    } else {
+                        checkLastMessageAndProceed(peer);
+                    }
                 }
             })
         );
@@ -164,24 +249,25 @@ public final class BotSession {
                 if (lastMsg == null || !isToday(lastMsg.date)) {
                     android.util.Log.d(TAG, "no message today — sending /start");
                     sendStart();
-                    listener.onWaitingForPhone();
+                    listener.onWaitingForBot();
                     return;
                 }
 
                 MessageObject msgObj = new MessageObject(account, lastMsg, false, false);
-                if (MessageParser.isEventsMessage(msgObj)) {
-                    android.util.Log.d(TAG, "today's events found — displaying directly");
-                    List<StreamEvent> events = MessageParser.parseEventsMessage(msgObj);
-                    if (!events.isEmpty()) {
-                        listener.onEventsReady(msgObj, events);
-                    } else {
-                        sendStart();
-                        listener.onWaitingForPhone();
-                    }
+                MessageParser.BotAction miniApp = MessageParser.findMiniApp(MessageParser.extractActions(msgObj));
+                if (MessageParser.isEventsMessage(msgObj) && miniApp != null) {
+                    android.util.Log.d(TAG, "today's events found — opening the matches");
+                    listener.onMatchesReady(msgObj, miniApp);
+                } else if (!lastMsg.out && !MessageParser.extractActions(msgObj).isEmpty()
+                        && !MessageParser.isAccessRequiredMessage(msgObj)) {
+                    // A message of today with buttons for the user.
+                    android.util.Log.d(TAG, "today's message has bot actions — showing them");
+                    listener.onWaitingForBot();
+                    handleMessage(msgObj);
                 } else {
                     android.util.Log.d(TAG, "message today but not events — sending /start");
                     sendStart();
-                    listener.onWaitingForPhone();
+                    listener.onWaitingForBot();
                 }
             })
         );
@@ -207,7 +293,7 @@ public final class BotSession {
     // ─── Channel joining: sequential, with per-channel timeouts ────────────────
 
     private void processChannelsSequentially(List<String> urls, int index, Runnable onAllDone) {
-        listener.onStatus("ricevuti " + urls.size() + " canali, " + index + " index");
+        if (index < urls.size()) listener.onStatus("Iscrizione ai canali (" + (index + 1) + "/" + urls.size() + ")…");
         if (index >= urls.size()) {
             onAllDone.run();
             return;
@@ -280,9 +366,9 @@ public final class BotSession {
         );
     }
 
-    // ─── Public static helpers (also used by TvMainActivity for the stream flow) ──
+    // ─── Helpers ───────────────────────────────────────────────────────────────
 
-    public static void muteAndArchive(int account, TLRPC.Chat chat, Runnable onDone) {
+    private static void muteAndArchive(int account, TLRPC.Chat chat, Runnable onDone) {
         TL_account.updateNotifySettings muteReq = new TL_account.updateNotifySettings();
         TLRPC.TL_inputNotifyPeer inp = new TLRPC.TL_inputNotifyPeer();
         inp.peer = chatToInputPeer(chat);
@@ -307,7 +393,7 @@ public final class BotSession {
         });
     }
 
-    public static TLRPC.InputPeer chatToInputPeer(TLRPC.Chat chat) {
+    private static TLRPC.InputPeer chatToInputPeer(TLRPC.Chat chat) {
         if (chat instanceof TLRPC.TL_channel || chat instanceof TLRPC.TL_channelForbidden) {
             TLRPC.TL_inputPeerChannel p = new TLRPC.TL_inputPeerChannel();
             p.channel_id  = chat.id;
@@ -321,22 +407,12 @@ public final class BotSession {
 
     /**
      * Re-runs the same check as {@link #checkLastMessageAndProceed} (identical request params)
-     * without the sendStart fallback. Used as a periodic fallback while waiting for events, in
+     * without the sendStart fallback. Used as a periodic fallback while waiting for the bot, in
      * case the push notification was missed or the MTProto connection wasn't ready when the bot
      * replied.
      */
     public void pollForNewMessage() {
-        pollForNewMessage(null);
-    }
-
-    /** Same as {@link #pollForNewMessage()}, but {@code onComplete} always runs afterwards
-     *  (on the main thread) once the round trip finishes, regardless of outcome — lets a
-     *  manually-triggered refresh confirm to the user that it actually happened. */
-    public void pollForNewMessage(Runnable onComplete) {
-        if (botPeer == null || dialogId == 0) {
-            if (onComplete != null) onComplete.run();
-            return;
-        }
+        if (botPeer == null || dialogId == 0) return;
 
         // Use identical parameters to checkLastMessageAndProceed so the request
         // is treated the same way by both client and server.
@@ -361,22 +437,19 @@ public final class BotSession {
                         + " today=" + isToday(raw.date)
                         + " entities=" + (raw.entities != null ? raw.entities.size() : "null"));
                     if (raw.out) return;
+                    MessagesController.getInstance(account).putUsers(((TLRPC.messages_Messages) response).users, false);
                     MessageObject msgObj = new MessageObject(account, raw, false, false);
-                    if (MessageParser.isEventsMessage(msgObj)) {
-                        List<StreamEvent> events = MessageParser.parseEventsMessage(msgObj);
-                        if (!events.isEmpty()) {
-                            android.util.Log.d(TAG, "poll: found " + events.size() + " events → showing");
-                            listener.onEventsReady(msgObj, events);
-                        }
-                    }
-                } finally {
-                    if (onComplete != null) onComplete.run();
+                    // Events → matches; access-required → join channels (once per edit);
+                    // other buttons (mini apps, refresh) → shown to the user.
+                    handleMessage(msgObj);
+                } catch (Exception e) {
+                    android.util.Log.e(TAG, "poll", e);
                 }
             })
         );
     }
 
-    public static TLRPC.Chat extractChatFromUpdates(TLRPC.Updates updates) {
+    private static TLRPC.Chat extractChatFromUpdates(TLRPC.Updates updates) {
         if (updates instanceof TLRPC.TL_updates) {
             ArrayList<TLRPC.Chat> chats = ((TLRPC.TL_updates) updates).chats;
             if (chats != null && !chats.isEmpty()) return chats.get(0);
