@@ -5,13 +5,28 @@ buildscript {
         google()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.2'
+        classpath 'com.android.tools.build:gradle:9.5.2'
         classpath 'com.google.gms:google-services:4.5.0'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"
     }
 }
 repositories {
     google()
+}
+
+// TeleStream: the TV app is ARM only, and TMessagesProj/jni/prebuild only keeps the ARM
+// libraries, so the library's native code is configured and built for these ABIs only.
+// Set here to keep TMessagesProj/build.gradle as upstream has it.
+project(':TMessagesProj') {
+    plugins.withId('com.android.library') {
+        android {
+            defaultConfig {
+                ndk {
+                    abiFilters 'arm64-v8a', 'armeabi-v7a'
+                }
+            }
+        }
+    }
 }
 
 // Strip JLatexMath fonts we don't ship (transitive AAR assets from
@@ -27,25 +42,6 @@ subprojects {
         android {
             androidResources {
                 ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!optional:!licences:!*stmary*:!*eufb*'
-            }
-        }
-    }
-
-    if (project.projectDir.absolutePath.contains('/TMessagesProj_Modules/media/')) {
-        project.plugins.withId('com.android.library') {
-            project.android {
-                if (namespace == null) {
-                    def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
-
-                    if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
-
-                        if (manifestPackage) {
-                            namespace manifestPackage
-                        }
-                    }
-                }
             }
         }
     }

@@ -8,13 +8,17 @@ contenitore delle mini app; l'interfaccia è tutta nostra.
 I testi della UI sono in italiano, scritti direttamente nel codice.
 
 ## Moduli
-- `TMessagesProj` — libreria Telegram (Java + nativo via CMake/NDK). È
-  identica all'upstream tranne `messenger/BuildVars.java` (`APP_ID` e
-  `APP_HASH` nostri): non modificarla per esigenze della TV, se si può fare
+- `TMessagesProj` — libreria Telegram (Java + nativo via CMake/NDK). Il
+  codice è identico all'upstream tranne `messenger/BuildVars.java` (`APP_ID`
+  e `APP_HASH` nostri): non modificarla per esigenze della TV, se si può fare
   nell'app
+- `TMessagesProj_Modules/` — moduli di terze parti della libreria: `webrtc`,
+  `jlatexmath` e `media` (fork di media3, build inclusa)
 - `TMessagesProj_AppTV` — l'app TV, unico modulo applicativo
 
-Gli altri moduli dell'upstream (App, AppStandalone, AppHuawei, AppHockeyApp,
+L'obiettivo è tenere repo e app più leggeri possibile: dall'upstream si
+prende solo quello che serve a compilare l'app TV (vedi "Aggiornamenti da
+upstream"). Gli altri moduli (App, AppStandalone, AppHuawei, AppHockeyApp,
 AppTests) sono stati rimossi.
 
 ## Come funziona l'app
@@ -130,10 +134,37 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 Il remote `upstream` punta a https://github.com/DrKLO/Telegram.git e serve
 per gli aggiornamenti di `TMessagesProj` (fix di sicurezza, novità
 Telegram). Sync manuale, solo se chiesto esplicitamente, su un branch
-separato.
-- conflitti "modify/delete" sui moduli rimossi e sul `Dockerfile`: si
-  conferma la cancellazione
+separato. Ultimo merge: 13.4.6 (7421).
+
+Si importa solo quello che serve a compilare l'app TV. Al merge vanno tolti
+(i conflitti "modify/delete" su queste cose si risolvono con la cancellazione):
+- i moduli rimossi e il `Dockerfile`
+- i test: `TMessagesProj/src/test`, `TMessagesProj/jni/voip/tests`, e
+  `jni/voip/tools`
+- in `TMessagesProj/jni/prebuild` (librerie native già compilate, che la
+  build linka) le versioni x86/x86_64 di `lib/` e `include/`, e gli script e
+  i metadati per ricompilare quello che non teniamo in sorgente
+  (`build_rust_bundle.sh`, `build_sqlite.sh`, `build_twidget_rust.sh`,
+  `RUST_BUNDLE_COMMITS`, `twidget_rust/COMMITS`)
+- i sorgenti Rust: `jni/rust-bundle`, `jni/twidget/rust`, e
+  `jni/twidget/client` tranne `client/include/twidget_client.h`, che serve
+  alla build
+- i submodule che servono solo a ricompilare `prebuild/`: `mtproto-engine`,
+  `tinyasr`, `third_party/sqlite`, `twidget/twidget`,
+  `twidget/widget-sandbox`, `twidget/nova-safe`, `wallet-engine`
+
+Prima di togliere un submodule o una cartella nuova, controllare che nessun
+`CMakeLists.txt`/`*.cmake` di `TMessagesProj/jni` la usi (per esempio
+`tinylid/include`, `tlottie/include` e `libsrtp`/`sframe` di voip servono).
+
+Il resto:
 - `BuildVars.java`: tenere `APP_ID` e `APP_HASH` nostri
+- `build.gradle` principale: limita le ABI della libreria ad ARM
+  (`project(':TMessagesProj') { … abiFilters … }`), perché `prebuild/` ha solo
+  le librerie ARM; così `TMessagesProj/build.gradle` resta come upstream
+- `buildSrc/.../TelegramBuildAppPlugin.kt` ha un adattamento nostro
+  (commenti "TeleStream"): senza flavor "minApi" non disattiva la variante
+  debug e non tocca il version code. Va mantenuto
 - Git considera `TMessagesProj_AppTV/build.gradle` derivato da quello di
   AppStandalone, quindi le modifiche di upstream lì arrivano come conflitti:
   vanno portate a mano, tenendo le parti della TV (niente flavor, ABI solo
@@ -150,19 +181,20 @@ VS Code).
 
 ### Toolchain
 Fornita da Android Studio, non ci sono JDK o SDK installati a parte:
-- JDK: il JBR incluso in Android Studio è un JDK 25, troppo nuovo per Gradle
-  8.13. Per Gradle si usa il JBR 21 in
+- JDK: per Gradle si usa il JBR 21 in
   `~/Library/Java/JavaVirtualMachines/jbr-21.0.11` (in Android Studio:
-  Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK)
+  Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK).
+  Il JBR incluso in Android Studio è un JDK 25
 - Android SDK: `~/Library/Android/sdk` (path in `local.properties`, ignorato
   da git)
 - componenti SDK: `platforms;android-36`, `build-tools;36.0.0`,
   `ndk;27.2.12479018`, `cmake;3.22.1`, `platform-tools`
 
 ### Versioni fissate
-Allineate all'upstream (Telegram 13.2.2): non aggiornarle senza chiedere, e
+Allineate all'upstream (Telegram 13.4.6): non aggiornarle senza chiedere, e
 non accettare l'AGP Upgrade Assistant che Android Studio propone all'apertura.
-- Gradle 8.13 (wrapper), Android Gradle Plugin 8.13.2, Kotlin plugin 2.1.0
+- Gradle 9.9.2 (wrapper), Android Gradle Plugin 9.5.2, Kotlin plugin 2.2.10
+- Java 17 (source/target), con desugaring
 - compileSdk / targetSdk 36, minSdk 23, build-tools 36.0.0
 - NDK 27.2.12479018, CMake 3.22.1, ABI solo `arm64-v8a` e `armeabi-v7a`
 
@@ -186,9 +218,9 @@ Dalla 13.x upstream non usa più le stringhe come risorse Android: il plugin
 
 ### Primo setup
 I submodule vanno inizializzati prima di aprire il progetto: senza, il sync
-Gradle fallisce (`settings.gradle` include `TMessagesProj/lib/jlatexmath` e
-`TMessagesProj_Modules/media`) e mancano i sorgenti nativi (ffmpeg,
-boringssl, tgcalls, td, ecc.).
+Gradle fallisce (`settings.gradle` include `TMessagesProj_Modules/jlatexmath`
+e `TMessagesProj_Modules/media`) e mancano i sorgenti nativi (webrtc,
+tgcalls, td, gli header di ffmpeg e boringssl, ecc.).
 
     git submodule update --init --recursive --depth=1
 
@@ -201,6 +233,12 @@ impostato e `adb` non è nel PATH:
     export JAVA_HOME="$HOME/Library/Java/JavaVirtualMachines/jbr-21.0.11/Contents/Home"
     export PATH="$HOME/Library/Android/sdk/platform-tools:$PATH"
     ./gradlew :TMessagesProj_AppTV:assembleDebug
+
+Il `gradle.properties` di upstream dà a Gradle 8 GB e build parallele: su
+questo Mac (16 GB, con altre cose accese) la compilazione nativa può finire
+la memoria. In quel caso:
+
+    ./gradlew :TMessagesProj_AppTV:assembleDebug --max-workers=4 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
 
 Varianti: debug, release, nessun product flavor. APK in
 `TMessagesProj_AppTV/build/outputs/apk/<variante>/`. Entrambe firmano con
