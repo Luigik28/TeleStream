@@ -248,22 +248,39 @@ Varianti: debug, release, nessun product flavor. APK in
 Dopo modifiche a `matches_tv.js`: `node --check` sul file prima della build.
 
 ## Test sulla TV
-TV di test: Sony BRAVIA, Android 12 (API 31), WebView 158, schermo 1920x1080
-a densità 2 (la pagina vede 960x540 px CSS). In rete locale
-(attualmente 192.168.1.74) con il debug di rete attivo nelle opzioni
-sviluppatore:
+TV di test, in rete locale con il debug di rete attivo nelle opzioni
+sviluppatore (IP attuali, possono cambiare):
+
+| TV | IP | Android |
+|---|---|---|
+| Sony BRAVIA (BRAVIA_BF1) | 192.168.1.74 | 12 (API 31) |
+| Sharp AQUOS (AQUOS_TVE21F) | 192.168.1.191 | 14 (API 34) |
+
+In comune: WebView 158, solo armeabi-v7a (32 bit), schermo 4K ma 1920x1080
+a densità 320 per le app (la pagina della mini app vede 960x540 px CSS).
+Quindi la variante arm64-v8a delle librerie native non è provata su
+nessuna TV di test.
+
+Con più TV collegate, ogni comando adb vuole `-s <ip>:5555`:
 
     adb connect <ip-tv>:5555
-    adb install -r TMessagesProj_AppTV/build/outputs/apk/debug/TMessagesProj_AppTV-debug.apk
-    adb shell am start -W --user 0 -n org.telegram.messenger.tv/org.telegram.tv.login.TvLaunchActivity
+    adb -s <ip-tv>:5555 install -r TMessagesProj_AppTV/build/outputs/apk/debug/TMessagesProj_AppTV-debug.apk
+    adb -s <ip-tv>:5555 shell am start -W --user 0 -n org.telegram.messenger.tv/org.telegram.tv.login.TvLaunchActivity
 
-Dopo l'install il primo `am start` a volte non porta l'app in primo piano:
-ripeterlo. Dopo l'`adb connect` la TV compare anche nel selettore dei
-dispositivi di Android Studio.
+Al primo `adb connect` da un Mac nuovo la TV chiede di autorizzare il debug
+("Consentire il debug USB?"): finché non si conferma sul televisore adb la
+vede come `unauthorized`. Dopo l'install il primo `am start` a volte non
+porta l'app in primo piano: ripeterlo. Dopo l'`adb connect` la TV compare
+anche nel selettore dei dispositivi di Android Studio.
 
 - log: `adb logcat -s TvMain BotSession TvWebApp TeamLogoLoader`
-- tasti: `adb shell input keyevent DPAD_UP|DPAD_CENTER|BACK|MENU|…`;
-  schermate con `adb exec-out screencap -p > file.png`
+- tasti: `adb shell input keyevent DPAD_UP|DPAD_CENTER|BACK|MENU|…`
+- schermate: `adb exec-out screencap -p > file.png`. Sulla Sharp questo dà un
+  file non valido (il sistema scrive una riga di testo prima del PNG): lì
+  `adb shell screencap -p /sdcard/shot.png`, poi `adb pull` e `adb shell rm`
+- stack delle activity: `adb shell dumpsys activity activities`; su
+  Android 12 si legge dalle righe `Hist #`, su Android 14 da
+  `topResumedActivity`
 - pagina della mini app (solo debug):
   `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>` (pid
   da `adb shell pidof org.telegram.messenger.tv`), poi `chrome://inspect`
