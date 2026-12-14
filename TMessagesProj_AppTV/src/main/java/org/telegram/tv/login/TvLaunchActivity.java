@@ -62,6 +62,12 @@ public class TvLaunchActivity extends Activity {
 
     private void redirect() {
         if (isFinishing()) return;
+        // Load the account before asking whether it is logged in. The library does it only when it
+        // creates ConnectionsManager, a few seconds after the start: a splash that ends sooner would
+        // send a logged-in TV to the login screen (see TvLoginActivity). Account 0 first: it reads
+        // which account is selected.
+        UserConfig.getInstance(0).loadConfig();
+        UserConfig.getInstance(UserConfig.selectedAccount).loadConfig();
         Class<?> target = UserConfig.getInstance(UserConfig.selectedAccount).isClientActivated()
             ? TvMainActivity.class
             : TvLoginActivity.class;

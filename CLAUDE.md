@@ -30,6 +30,14 @@ fa al posto suo quello che farebbe l'utente.
    la splash e va a `activity/TvMainActivity` se l'account è attivo,
    altrimenti a `login/TvLoginActivity` (login con QR code:
    `exportLoginToken` + zxing).
+   - prima di decidere carica l'account (`UserConfig.loadConfig()`): la
+     libreria lo fa solo quando crea `ConnectionsManager`, qualche secondo
+     dopo l'avvio, perché `ApplicationLoader.postInitApplication()` nella TV
+     non parte (upstream lo chiama `LaunchActivity`; chiamarlo avvierebbe
+     push, sincronizzazione account, widget e dettatura, che la TV non ha)
+   - `TvLoginActivity` non chiede mai il token del QR se l'account è attivo:
+     da una sessione autorizzata Telegram risponde `AUTH_RESTART` e chiude la
+     sessione (`AUTH_KEY_UNREGISTERED`), e la TV va riconnessa col telefono
 2. **Connessione al bot** — `TvMainActivity` con `bot/BotSession`:
    - risolve il bot e legge l'ultimo messaggio: se è il messaggio degli
      eventi di oggi apre subito le partite, altrimenti manda `/start`

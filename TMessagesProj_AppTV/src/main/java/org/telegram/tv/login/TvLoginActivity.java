@@ -84,6 +84,16 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Never ask for a login token from a session that is already logged in: Telegram answers
+        // AUTH_RESTART and ends the session (AUTH_KEY_UNREGISTERED). The account is loaded first
+        // (the library does it only when it creates ConnectionsManager): until then it looks
+        // logged out.
+        UserConfig.getInstance(ACCOUNT).loadConfig();
+        if (UserConfig.getInstance(ACCOUNT).isClientActivated()) {
+            Log.w(TAG, "already logged in: no login token, going to the bot");
+            navigateToMain();
+            return;
+        }
         setContentView(R.layout.activity_tv_login);
         qrImageView = findViewById(R.id.qr_image);
         statusText = findViewById(R.id.status_text);
