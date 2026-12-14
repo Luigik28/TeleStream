@@ -11,10 +11,12 @@ import androidx.annotation.Nullable;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.tv.R;
 import org.telegram.tv.activity.TvMainActivity;
 import org.telegram.tv.activity.TvSettingsActivity;
+import org.telegram.tv.ui.MatchInfoLoader;
 import org.telegram.tv.ui.TeamLogoLoader;
 
 import java.io.ByteArrayOutputStream;
@@ -42,6 +44,7 @@ public class TvMatchesActivity extends TvWebAppActivity {
     /** The script is running on the current page (it may be in pointer mode). */
     private boolean tvUiSeen;
     private TeamLogoLoader logos;
+    private MatchInfoLoader matchInfo;
 
     public static Intent forLink(Context context, String botUsername, @Nullable String appName,
                                  @Nullable String startParam, String title) {
@@ -80,6 +83,7 @@ public class TvMatchesActivity extends TvWebAppActivity {
         super.onDestroy();
         getWindow().getDecorView().removeCallbacks(pointerFallback);
         if (logos != null) logos.shutdown();
+        if (matchInfo != null) matchInfo.shutdown();
     }
 
     @Override
@@ -111,6 +115,9 @@ public class TvMatchesActivity extends TvWebAppActivity {
                 break;
             case "tv_logo":
                 resolveLogo(json.optString("team"));
+                break;
+            case "tv_games":
+                lookUpMatches(json.optJSONArray("matches"));
                 break;
             case "tv_toast":
                 Toast.makeText(this, json.optString("text"), Toast.LENGTH_LONG).show();
@@ -145,6 +152,15 @@ public class TvMatchesActivity extends TvWebAppActivity {
         logos.resolveBadgeUrl(team, url -> {
             if (url == null || isDestroyed()) return;
             runJs("window.__tvLogo&&__tvLogo(" + JSONObject.quote(team) + "," + JSONObject.quote(url) + ")", null);
+        });
+    }
+
+    /** The teams' logos and, live, score and match time; the script asks every 30 s. */
+    private void lookUpMatches(@Nullable JSONArray matches) {
+        if (matches == null || matches.length() == 0) return;
+        if (matchInfo == null) matchInfo = new MatchInfoLoader();
+        matchInfo.lookUp(matches, result -> {
+            if (!isDestroyed()) runJs("window.__tvGames&&__tvGames(" + result + ")", null);
         });
     }
 

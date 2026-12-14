@@ -241,6 +241,7 @@
     if (state === 'boot') setState('list');
     else if (state === 'list') renderList();
     else if (state === 'player') renderStrip();
+    requestGames();
   }
 
   function byDate(a, b) {
@@ -622,6 +623,7 @@
 
   function liveText(ev) {
     if (!ev.date) return 'In diretta';
+    if (ev.date.getTime() > Date.now()) return 'Inizia ' + startsText(ev); // the stream opens before kick-off
     var prefix = dayPrefix(ev.date);
     return 'Iniziata ' + (prefix ? prefix : '') + 'alle ' + hhmm(ev.date);
   }
@@ -667,8 +669,12 @@
       + (url ? '' : esc(initials(team))) + '</span>';
   }
 
+  /** A logo from the app's old lookup (TheSportsDB): only for a team that has none yet. */
   window.__tvLogo = function (team, url) {
-    if (!url) return;
+    if (url && !logos[team]) setLogo(team, url);
+  };
+
+  function setLogo(team, url) {
     logos[team] = url;
     storageSet(LS_LOGOS, JSON.stringify(logos));
     if (!ui) return;
@@ -679,7 +685,75 @@
       el.style.backgroundColor = '';
       el.style.backgroundImage = 'url("' + url.replace(/"/g, '%22') + '")';
     });
+  }
+
+  // ─── Logos, scores and match time (looked up by the app) ───────────────────
+
+  // The app finds the match on a sports site by its teams: the teams' logos and, while it's live,
+  // the score and the match time ("62' · 2° tempo").
+  var GAMES_EVERY_MS = 30000;
+  var SCORE_MAX_AGE_MS = 3 * 60 * 1000; // not updated for this long (no longer found): not shown
+  var GAME_SPORTS = { Calcio: true, Basket: true };
+  var scores = {};     // event key → { s1, s2, text, at }, s1 being the title's first team
+  var gamesAsked = {}; // matches not live already asked about (they're only asked for their logos)
+  var logoTrying = {};
+
+  /** Asks the app about the live matches, and once about the others without logos; it answers with __tvGames. */
+  function requestGames() {
+    if (mode !== 'tv' || (state !== 'list' && state !== 'player') || !events) return;
+    var list = events.filter(function (e) {
+      if (!e.teams || !e.sport || !GAME_SPORTS[e.sport.name]) return false;
+      return e.live || (!gamesAsked[e.key] && !(logos[e.teams[0]] && logos[e.teams[1]]));
+    });
+    if (!list.length) return;
+    list.forEach(function (e) { if (!e.live) gamesAsked[e.key] = true; });
+    post('tv_games', { matches: list.map(function (e) {
+      return { key: e.key, live: e.live, sport: e.sport.name, comp: e.comp, home: e.teams[0], away: e.teams[1],
+        start: e.date ? e.date.getTime() : 0 };
+    }) });
+  }
+
+  /** Uses the first of the logo's URLs that loads (the version for dark backgrounds first). */
+  function tryLogo(team, urls) {
+    if (!urls || !urls.length || logos[team] || logoTrying[team]) return;
+    logoTrying[team] = true;
+    (function attempt(i) {
+      if (i >= urls.length) return;
+      var img = new Image();
+      img.onload = function () { setLogo(team, urls[i]); };
+      img.onerror = function () { attempt(i + 1); };
+      img.src = urls[i];
+    })(0);
+  }
+
+  function scoreOf(ev) {
+    var s = ev && ev.live ? scores[ev.key] : null;
+    return s && Date.now() - s.at < SCORE_MAX_AGE_MS ? s : null;
+  }
+
+  window.__tvGames = function (data) {
+    if (!data || typeof data !== 'object') return;
+    var changed = false, now = Date.now();
+    Object.keys(data).forEach(function (key) {
+      var s = data[key] || {}, old = scores[key], ev = eventByKey(key);
+      if (ev && ev.teams) { tryLogo(ev.teams[0], s.l1); tryLogo(ev.teams[1], s.l2); }
+      if (!s.text) return;
+      var next = { s1: s.s1 == null ? '' : String(s.s1), s2: s.s2 == null ? '' : String(s.s2), text: String(s.text || ''), at: now };
+      if (!old || old.s1 !== next.s1 || old.s2 !== next.s2 || old.text !== next.text
+        || now - old.at >= SCORE_MAX_AGE_MS) changed = true;
+      scores[key] = next;
+    });
+    if (changed) showScores();
   };
+
+  /** Draws the scores again where they're on screen. */
+  function showScores() {
+    if (!ui) return;
+    if (state === 'list') renderList();
+    if (state !== 'player') return;
+    if (stripOpen) renderStrip();
+    if (bannerShown && els.banner.classList.contains('on')) els.banner.innerHTML = bannerHtml(bannerShown.ev, bannerShown.opts);
+  }
 
   // ─── UI ──────────────────────────────────────────────────────────────────────
 
@@ -750,7 +824,11 @@
     '.when{margin-left:auto;flex:none;color:#fff;font-size:13px;letter-spacing:.4px}',
     '.teams{display:flex;flex-direction:column;gap:8px;min-width:0}',
     '.team{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;min-width:0}',
-    '.team span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.team .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.score{margin-left:auto;flex:none;padding-left:10px;font-size:22px;line-height:1;font-weight:800;',
+    '  font-variant-numeric:tabular-nums;color:#fff}',
+    '.score.behind{color:#7f8aa1}',
+    '.status{color:#fff;font-weight:700}',
     '.logo{flex:none;width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;',
     '  font-size:11px;font-weight:800;color:#fff;background-size:contain;background-repeat:no-repeat;background-position:center}',
     '.logo.img{border-radius:0}',
@@ -761,6 +839,7 @@
     '  display:flex;align-items:center;justify-content:center;opacity:0;transform:scale(.6);transition:.18s}',
     '.play svg{width:18px;height:18px;margin-left:2px}',
     '.card.focus .play{opacity:1;transform:scale(1)}',
+    '.card.scored .play{width:30px;height:30px;bottom:7px}', /* clear of the second team's score */
     '.empty{padding:26px 22px;border-radius:16px;background:rgba(255,255,255,.04);color:#a9b3c7;font-size:16px;text-align:center}',
     '.hints{position:absolute;left:0;right:0;bottom:0;padding:26px 48px 16px;display:flex;gap:26px;font-size:13px;color:#93a0b8;',
     '  background:linear-gradient(0deg,rgba(8,11,19,.97) 40%,rgba(8,11,19,0))}',
@@ -776,6 +855,8 @@
     '.banner .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}',
     '.banner .title{font-size:32px;font-weight:800;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:12px}',
     '.banner .title .logo{width:36px;height:36px;font-size:13px}',
+    '.banner .title .bscore{flex:none;padding:2px 14px;border-radius:10px;background:rgba(255,255,255,.14);',
+    '  font-variant-numeric:tabular-nums}',
     '.banner .meta{font-size:15px;color:#c9d2e3;display:flex;gap:14px;align-items:center}',
     '.banner .side{display:flex;flex-direction:column;align-items:flex-end;gap:8px;font-size:15px;color:#c9d2e3}',
     '.banner .clock{margin:0}',
@@ -847,6 +928,7 @@
     tickClock();
     setInterval(tickClock, 10000);
     setInterval(function () { if (state === 'list') renderList(); }, 60000);
+    setInterval(requestGames, GAMES_EVERY_MS);
     setState(state);
     post('tv_mode', { mode: mode });
   }
@@ -914,20 +996,30 @@
   function cardHtml(ev, number, extraClass) {
     var last = storageGet(LS_LAST);
     var watching = extraClass === ' now';
+    var sc = scoreOf(ev);
     var top = (number ? '<span class="num">' + number + '</span>' : '')
       + '<span class="comp">' + esc((ev.sport ? ev.sport.icon + ' ' : '') + (ev.comp || '')) + '</span>'
       + (ev.live ? '<span class="pill"><i></i>LIVE</span>'
         : '<span class="when">' + esc(ev.date ? dayPrefix(ev.date) + hhmm(ev.date) : '') + '</span>');
     var body = ev.teams
-      ? '<div class="teams"><div class="team">' + logoHtml(ev.teams[0]) + '<span>' + esc(ev.teams[0]) + '</span></div>'
-        + '<div class="team">' + logoHtml(ev.teams[1]) + '<span>' + esc(ev.teams[1]) + '</span></div></div>'
+      ? '<div class="teams">' + teamHtml(ev.teams[0], sc && sc.s1, sc && sc.s2)
+        + teamHtml(ev.teams[1], sc && sc.s2, sc && sc.s1) + '</div>'
       : '<div class="single">' + esc(ev.title) + '</div>';
-    var foot = '<div class="foot">' + (watching ? '<span class="tag">▶ In visione</span>'
-      : esc(ev.live ? liveText(ev) : (ev.date ? 'Inizia ' + startsText(ev) : 'Prossimamente'))
+    var time = sc && sc.text ? '<span class="status">' + esc(sc.text) + '</span>' : '';
+    var foot = '<div class="foot">' + (watching ? '<span class="tag">▶ In visione</span>' + (time ? ' · ' + time : '')
+      : (time || esc(ev.live ? liveText(ev) : (ev.date ? 'Inizia ' + startsText(ev) : 'Prossimamente')))
         + (last === ev.title ? ' · <span class="tag">Ultima vista</span>' : '')) + '</div>';
-    return '<div class="card' + (ev.live ? '' : ' later') + (extraClass || '') + '" data-f data-key="' + esc(ev.key) + '">'
+    return '<div class="card' + (ev.live ? '' : ' later') + (sc && sc.s1 ? ' scored' : '') + (extraClass || '')
+      + '" data-f data-key="' + esc(ev.key) + '">'
       + '<div class="top">' + top + '</div>' + body + foot
       + (ev.live && !watching ? '<div class="play">' + ICON_PLAY + '</div>' : '') + '</div>';
+  }
+
+  /** A team's row on a card, with its score when there is one (dimmed if it's behind). */
+  function teamHtml(team, score, other) {
+    var behind = score && other && +score < +other;
+    return '<div class="team">' + logoHtml(team) + '<span class="name">' + esc(team) + '</span>'
+      + (score ? '<span class="score' + (behind ? ' behind' : '') + '">' + esc(score) + '</span>' : '') + '</div>';
   }
 
   function renderList() {
@@ -1143,6 +1235,7 @@
   // ─── Player overlay ──────────────────────────────────────────────────────────
 
   var bannerTimer = 0, stripOpen = false, stripTimer = 0;
+  var bannerShown = null; // { ev, opts } of the banner, to redraw it when the score changes
 
   function bannerHtml(ev, opts) {
     opts = opts || {};
@@ -1153,13 +1246,18 @@
     if (opts.zap) meta.push('<span class="zapnum">' + (number || '·') + '</span>');
     else meta.push('<span class="pill" style="margin:0"><i></i>LIVE</span>');
     if (ev.comp) meta.push('<span>' + esc((ev.sport ? ev.sport.icon + ' ' : '') + ev.comp) + '</span>');
-    if (ev.date) meta.push('<span>' + esc(liveText(ev)) + '</span>');
+    var sc = scoreOf(ev);
+    if (sc && sc.text) meta.push('<span class="status">' + esc(sc.text) + '</span>');
+    else if (ev.date) meta.push('<span>' + esc(liveText(ev)) + '</span>');
     var side = '<div class="side"><div class="clock" data-clock>' + hhmm(new Date()) + '</div>'
       + (!opts.zap && viewers != null ? '<div>👁 <span data-viewers>' + formatCount(viewers) + '</span> spettatori</div>'
         : (!opts.zap ? '<div style="display:none">👁 <span data-viewers></span></div>' : ''))
       + '</div>';
     return '<div class="info"><div class="meta">' + meta.join('') + '</div>'
-      + '<div class="title">' + logo + '<span>' + esc(ev.title) + '</span>' + logo2 + '</div>'
+      + '<div class="title">' + logo + (ev.teams && sc && sc.s1
+        ? '<span>' + esc(ev.teams[0]) + '</span><span class="bscore">' + esc(sc.s1) + ' – ' + esc(sc.s2) + '</span>'
+          + '<span>' + esc(ev.teams[1]) + '</span>'
+        : '<span>' + esc(ev.title) + '</span>') + logo2 + '</div>'
       + '<div class="hintrow">'
       + (opts.zap ? '<span>Passo a questa partita…</span>'
         : '<span><span class="key">▲▼</span>Cambia partita</span><span><span class="key">OK</span>Elenco</span>'
@@ -1170,6 +1268,7 @@
   function showBanner(ms) {
     if (!current || !els.banner) return;
     hideStrip();
+    bannerShown = { ev: current, opts: null };
     els.banner.innerHTML = bannerHtml(current);
     els.banner.classList.add('on');
     clearTimeout(bannerTimer);
@@ -1178,7 +1277,8 @@
 
   function showZap(ev) {
     hideStrip();
-    els.banner.innerHTML = bannerHtml(ev, { zap: true });
+    bannerShown = { ev: ev, opts: { zap: true } };
+    els.banner.innerHTML = bannerHtml(ev, bannerShown.opts);
     els.banner.classList.add('on');
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(hideBanner, 4000);

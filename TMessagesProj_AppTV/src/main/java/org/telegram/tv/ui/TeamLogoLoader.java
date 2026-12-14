@@ -9,7 +9,6 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,8 +20,8 @@ import java.util.function.Consumer;
  * Finds team badge images on TheSportsDB (v1 free API), for the matches screen: the page
  * draws them itself, so only the image URL is looked up here.
  *
- * Team names come from the bot in Italian ("Inter", "Milan"…): {@link #NAME_MAP} turns the
- * common ones into TheSportsDB's names. Call {@link #shutdown} in onDestroy.
+ * Team names come from the bot in Italian ("Inter", "Milan"…): {@link TeamNames} turns the
+ * common ones into the English names TheSportsDB uses. Call {@link #shutdown} in onDestroy.
  */
 public final class TeamLogoLoader {
 
@@ -43,7 +42,7 @@ public final class TeamLogoLoader {
             callback.accept(cached);
             return;
         }
-        String normalized = normalize(teamName);
+        String normalized = TeamNames.english(teamName);
         executor.execute(() -> {
             String url = null;
             try {
@@ -116,241 +115,5 @@ public final class TeamLogoLoader {
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", "TeleStream/1.0 Android");
         return conn;
-    }
-
-    // ─── Name normalization (Italian bot name → TheSportsDB canonical) ─────────
-
-    private String normalize(String name) {
-        String key = name.toLowerCase(Locale.ROOT).trim();
-        String mapped = NAME_MAP.get(key);
-        return mapped != null ? mapped : name;
-    }
-
-    // ─── Team name map ─────────────────────────────────────────────────────────
-
-    private static final Map<String, String> NAME_MAP = new HashMap<>();
-    static {
-        // Serie A
-        NAME_MAP.put("inter",              "Internazionale");
-        NAME_MAP.put("internazionale",     "Internazionale");
-        NAME_MAP.put("milan",              "AC Milan");
-        NAME_MAP.put("ac milan",           "AC Milan");
-        NAME_MAP.put("roma",               "AS Roma");
-        NAME_MAP.put("as roma",            "AS Roma");
-        NAME_MAP.put("juve",               "Juventus");
-        NAME_MAP.put("juventus",           "Juventus");
-        NAME_MAP.put("napoli",             "Napoli");
-        NAME_MAP.put("ssc napoli",         "Napoli");
-        NAME_MAP.put("lazio",              "Lazio");
-        NAME_MAP.put("ss lazio",           "Lazio");
-        NAME_MAP.put("atalanta",           "Atalanta");
-        NAME_MAP.put("fiorentina",         "Fiorentina");
-        NAME_MAP.put("bologna",            "Bologna");
-        NAME_MAP.put("torino",             "Torino");
-        NAME_MAP.put("udinese",            "Udinese");
-        NAME_MAP.put("genoa",              "Genoa");
-        NAME_MAP.put("sampdoria",          "Sampdoria");
-        NAME_MAP.put("sassuolo",           "Sassuolo");
-        NAME_MAP.put("lecce",              "Lecce");
-        NAME_MAP.put("cagliari",           "Cagliari");
-        NAME_MAP.put("verona",             "Hellas Verona");
-        NAME_MAP.put("hellas verona",      "Hellas Verona");
-        NAME_MAP.put("empoli",             "Empoli");
-        NAME_MAP.put("monza",              "Monza");
-        NAME_MAP.put("frosinone",          "Frosinone");
-        NAME_MAP.put("venezia",            "Venezia");
-        NAME_MAP.put("parma",              "Parma");
-        NAME_MAP.put("como",               "Como");
-        // European clubs
-        NAME_MAP.put("barcellona",         "Barcelona");
-        NAME_MAP.put("barca",              "Barcelona");
-        NAME_MAP.put("real madrid",        "Real Madrid");
-        NAME_MAP.put("atletico",           "Atletico Madrid");
-        NAME_MAP.put("atletico madrid",    "Atletico Madrid");
-        NAME_MAP.put("psg",                "Paris Saint-Germain");
-        NAME_MAP.put("paris",              "Paris Saint-Germain");
-        NAME_MAP.put("man city",           "Manchester City");
-        NAME_MAP.put("manchester city",    "Manchester City");
-        NAME_MAP.put("man utd",            "Manchester United");
-        NAME_MAP.put("manchester united",  "Manchester United");
-        NAME_MAP.put("liverpool",          "Liverpool");
-        NAME_MAP.put("chelsea",            "Chelsea");
-        NAME_MAP.put("arsenal",            "Arsenal");
-        NAME_MAP.put("tottenham",          "Tottenham Hotspur");
-        NAME_MAP.put("spurs",              "Tottenham Hotspur");
-        NAME_MAP.put("bayern",             "Bayern Munich");
-        NAME_MAP.put("bayern monaco",      "Bayern Munich");
-        NAME_MAP.put("dortmund",           "Borussia Dortmund");
-        NAME_MAP.put("borussia dortmund",  "Borussia Dortmund");
-        NAME_MAP.put("porto",              "Porto");
-        NAME_MAP.put("benfica",            "Benfica");
-        NAME_MAP.put("ajax",               "Ajax");
-        NAME_MAP.put("psv",                "PSV Eindhoven");
-        // National teams — Europe
-        NAME_MAP.put("italia",             "Italy");
-        NAME_MAP.put("italy",              "Italy");
-        NAME_MAP.put("francia",            "France");
-        NAME_MAP.put("france",             "France");
-        NAME_MAP.put("germania",           "Germany");
-        NAME_MAP.put("germany",            "Germany");
-        NAME_MAP.put("inghilterra",        "England");
-        NAME_MAP.put("england",            "England");
-        NAME_MAP.put("spagna",             "Spain");
-        NAME_MAP.put("spain",              "Spain");
-        NAME_MAP.put("portogallo",         "Portugal");
-        NAME_MAP.put("portugal",           "Portugal");
-        NAME_MAP.put("olanda",             "Netherlands");
-        NAME_MAP.put("paesi bassi",        "Netherlands");
-        NAME_MAP.put("netherlands",        "Netherlands");
-        NAME_MAP.put("belgio",             "Belgium");
-        NAME_MAP.put("belgium",            "Belgium");
-        NAME_MAP.put("svizzera",           "Switzerland");
-        NAME_MAP.put("switzerland",        "Switzerland");
-        NAME_MAP.put("croazia",            "Croatia");
-        NAME_MAP.put("croatia",            "Croatia");
-        NAME_MAP.put("serbia",             "Serbia");
-        NAME_MAP.put("austria",            "Austria");
-        NAME_MAP.put("danimarca",          "Denmark");
-        NAME_MAP.put("denmark",            "Denmark");
-        NAME_MAP.put("polonia",            "Poland");
-        NAME_MAP.put("poland",             "Poland");
-        NAME_MAP.put("ucraina",            "Ukraine");
-        NAME_MAP.put("ukraine",            "Ukraine");
-        NAME_MAP.put("turchia",            "Turkey");
-        NAME_MAP.put("turkey",             "Turkey");
-        NAME_MAP.put("scozia",             "Scotland");
-        NAME_MAP.put("scotland",           "Scotland");
-        NAME_MAP.put("galles",             "Wales");
-        NAME_MAP.put("wales",              "Wales");
-        NAME_MAP.put("ungheria",           "Hungary");
-        NAME_MAP.put("hungary",            "Hungary");
-        NAME_MAP.put("rep. ceca",          "Czech Republic");
-        NAME_MAP.put("repubblica ceca",    "Czech Republic");
-        NAME_MAP.put("czech republic",     "Czech Republic");
-        NAME_MAP.put("slovacchia",         "Slovakia");
-        NAME_MAP.put("slovakia",           "Slovakia");
-        NAME_MAP.put("slovenia",           "Slovenia");
-        NAME_MAP.put("albania",            "Albania");
-        NAME_MAP.put("georgia",            "Georgia");
-        NAME_MAP.put("romania",            "Romania");
-        // Additional European nations (qualificazioni FIBA, Nations League, ecc.)
-        NAME_MAP.put("islanda",            "Iceland");
-        NAME_MAP.put("iceland",            "Iceland");
-        NAME_MAP.put("finlandia",          "Finland");
-        NAME_MAP.put("finland",            "Finland");
-        NAME_MAP.put("norvegia",           "Norway");
-        NAME_MAP.put("norway",             "Norway");
-        NAME_MAP.put("svezia",             "Sweden");
-        NAME_MAP.put("sweden",             "Sweden");
-        NAME_MAP.put("grecia",             "Greece");
-        NAME_MAP.put("greece",             "Greece");
-        NAME_MAP.put("montenegro",         "Montenegro");
-        NAME_MAP.put("lituania",           "Lithuania");
-        NAME_MAP.put("lithuania",          "Lithuania");
-        NAME_MAP.put("lettonia",           "Latvia");
-        NAME_MAP.put("latvia",             "Latvia");
-        NAME_MAP.put("estonia",            "Estonia");
-        NAME_MAP.put("bosnia",             "Bosnia and Herzegovina");
-        NAME_MAP.put("bosnia erzegovina",  "Bosnia and Herzegovina");
-        NAME_MAP.put("bosnia herzegovina", "Bosnia and Herzegovina");
-        NAME_MAP.put("macedonia",          "North Macedonia");
-        NAME_MAP.put("macedonia del nord", "North Macedonia");
-        NAME_MAP.put("north macedonia",    "North Macedonia");
-        NAME_MAP.put("kosovo",             "Kosovo");
-        NAME_MAP.put("israele",            "Israel");
-        NAME_MAP.put("israel",             "Israel");
-        NAME_MAP.put("bielorussia",        "Belarus");
-        NAME_MAP.put("belarus",            "Belarus");
-        NAME_MAP.put("russia",             "Russia");
-        NAME_MAP.put("irlanda",            "Republic of Ireland");
-        NAME_MAP.put("ireland",            "Republic of Ireland");
-        NAME_MAP.put("irlanda del nord",   "Northern Ireland");
-        NAME_MAP.put("northern ireland",   "Northern Ireland");
-        NAME_MAP.put("lussemburgo",        "Luxembourg");
-        NAME_MAP.put("luxembourg",         "Luxembourg");
-        NAME_MAP.put("cipro",              "Cyprus");
-        NAME_MAP.put("cyprus",             "Cyprus");
-        NAME_MAP.put("bulgaria",           "Bulgaria");
-        NAME_MAP.put("moldova",            "Moldova");
-        NAME_MAP.put("armenia",            "Armenia");
-        NAME_MAP.put("azerbaigian",        "Azerbaijan");
-        NAME_MAP.put("azerbaijan",         "Azerbaijan");
-        NAME_MAP.put("kazakistan",         "Kazakhstan");
-        NAME_MAP.put("kazakhstan",         "Kazakhstan");
-        NAME_MAP.put("gibilterra",         "Gibraltar");
-        NAME_MAP.put("gibraltar",          "Gibraltar");
-        NAME_MAP.put("san marino",         "San Marino");
-        NAME_MAP.put("andorra",            "Andorra");
-        NAME_MAP.put("malta",              "Malta");
-        // National teams — South America
-        NAME_MAP.put("brasile",            "Brazil");
-        NAME_MAP.put("brazil",             "Brazil");
-        NAME_MAP.put("argentina",          "Argentina");
-        NAME_MAP.put("uruguay",            "Uruguay");
-        NAME_MAP.put("colombia",           "Colombia");
-        NAME_MAP.put("ecuador",            "Ecuador");
-        NAME_MAP.put("venezuela",          "Venezuela");
-        NAME_MAP.put("paraguay",           "Paraguay");
-        NAME_MAP.put("chile",              "Chile");
-        NAME_MAP.put("perù",               "Peru");
-        NAME_MAP.put("peru",               "Peru");
-        NAME_MAP.put("bolivia",            "Bolivia");
-        // National teams — North/Central America & Caribbean
-        NAME_MAP.put("usa",                "USA");
-        NAME_MAP.put("stati uniti",        "USA");
-        NAME_MAP.put("canada",             "Canada");
-        NAME_MAP.put("messico",            "Mexico");
-        NAME_MAP.put("mexico",             "Mexico");
-        NAME_MAP.put("panama",             "Panama");
-        NAME_MAP.put("costa rica",         "Costa Rica");
-        NAME_MAP.put("honduras",           "Honduras");
-        NAME_MAP.put("giamaica",           "Jamaica");
-        NAME_MAP.put("jamaica",            "Jamaica");
-        // National teams — Africa
-        NAME_MAP.put("marocco",            "Morocco");
-        NAME_MAP.put("morocco",            "Morocco");
-        NAME_MAP.put("senegal",            "Senegal");
-        NAME_MAP.put("nigeria",            "Nigeria");
-        NAME_MAP.put("camerun",            "Cameroon");
-        NAME_MAP.put("cameroon",           "Cameroon");
-        NAME_MAP.put("ghana",              "Ghana");
-        NAME_MAP.put("costa d'avorio",     "Ivory Coast");
-        NAME_MAP.put("costa d avorio",     "Ivory Coast");
-        NAME_MAP.put("ivory coast",        "Ivory Coast");
-        NAME_MAP.put("egitto",             "Egypt");
-        NAME_MAP.put("egypt",              "Egypt");
-        NAME_MAP.put("sud africa",         "South Africa");
-        NAME_MAP.put("south africa",       "South Africa");
-        NAME_MAP.put("mali",               "Mali");
-        NAME_MAP.put("guinea",             "Guinea");
-        NAME_MAP.put("tanzania",           "Tanzania");
-        NAME_MAP.put("angola",             "Angola");
-        NAME_MAP.put("mozambico",          "Mozambique");
-        NAME_MAP.put("mozambique",         "Mozambique");
-        NAME_MAP.put("zimbabwe",           "Zimbabwe");
-        NAME_MAP.put("benin",              "Benin");
-        NAME_MAP.put("zambia",             "Zambia");
-        NAME_MAP.put("gabon",              "Gabon");
-        NAME_MAP.put("tunisia",            "Tunisia");
-        NAME_MAP.put("algeria",            "Algeria");
-        // National teams — Asia & Oceania
-        NAME_MAP.put("giappone",           "Japan");
-        NAME_MAP.put("japan",              "Japan");
-        NAME_MAP.put("corea del sud",      "South Korea");
-        NAME_MAP.put("corea",              "South Korea");
-        NAME_MAP.put("south korea",        "South Korea");
-        NAME_MAP.put("australia",          "Australia");
-        NAME_MAP.put("arabia saudita",     "Saudi Arabia");
-        NAME_MAP.put("saudi arabia",       "Saudi Arabia");
-        NAME_MAP.put("iran",               "Iran");
-        NAME_MAP.put("uzbekistan",         "Uzbekistan");
-        NAME_MAP.put("indonesia",          "Indonesia");
-        NAME_MAP.put("giordania",          "Jordan");
-        NAME_MAP.put("jordan",             "Jordan");
-        NAME_MAP.put("bahrain",            "Bahrain");
-        NAME_MAP.put("iraq",               "Iraq");
-        NAME_MAP.put("qatar",              "Qatar");
-        NAME_MAP.put("nuova zelanda",      "New Zealand");
-        NAME_MAP.put("new zealand",        "New Zealand");
     }
 }

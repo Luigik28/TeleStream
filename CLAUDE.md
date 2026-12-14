@@ -110,24 +110,41 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   puntatore: MENU o "Pagina originale"; ci va da sola se dopo 20 s non ha
   visto eventi, e lato nativo se lo script non si fa vivo in 15 s)
 - protocollo:
-  - JS → nativo: `tv_mode`, `tv_logo`, `tv_toast`, `tv_settings`,
-    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_log`
+  - JS → nativo: `tv_mode`, `tv_logo`, `tv_games`, `tv_toast`,
+    `tv_settings`, `tv_reopen`, `tv_access_error`, `tv_play`, `tv_log`
   - nativo → JS: `window.__tvKey(nome, repeat)` (true se il tasto è stato
-    usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`
+    usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`, `__tvGames(dati)`
   - i nomi dei tasti li assegna `TvMatchesActivity.keyName()`
 - accesso rifiutato (`START_PARAM_EXPIRED`, `INITDATA_EXPIRED`,
   `INITDATA_MISSING`…): `tv_reopen` torna a `TvMainActivity`, con
   `restart_bot` per i codici `START_PARAM_*`. Lo fa da solo al massimo una
   volta ogni 3 minuti, poi aspetta OK
-- loghi: `ui/TeamLogoLoader` cerca l'URL su TheSportsDB v1 (nomi italiani
-  mappati in `NAME_MAP`); senza logo restano le iniziali
+- loghi, risultato e minuto: la mini app non li dà. Lo script manda
+  `tv_games` con le partite di calcio e basket (quelle in diretta ogni 30 s,
+  le altre una volta, per i loghi) e `ui/MatchInfoLoader` le cerca sugli
+  scoreboard JSON pubblici di ESPN
+  (`site.api.espn.com/apis/site/v2/sports/<sport>/<lega>/scoreboard?dates=`,
+  giorno di New York; senza chiave ma non documentati: se cambiano, le
+  partite restano con le iniziali e senza risultato). Calcio: la lega se
+  `LEAGUES` riconosce la competizione, poi `soccer/all`; basket: solo NBA (e
+  WNBA). Una partita è quella giusta se coincidono entrambe le squadre, o una
+  e l'orario. I nomi italiani ("Inter", "Bayern Monaco", "Germania")
+  diventano inglesi con la tabella di `ui/TeamNames`
+  - loghi: la versione ESPN per sfondi scuri (il logo nero della Juventus
+    diventa bianco), ridimensionata da `a.espncdn.com/combiner`; lo script
+    prova gli URL in ordine. Per le squadre che ESPN non ha resta
+    `ui/TeamLogoLoader` (TheSportsDB v1), che dalla TV risponde 403
+  - risultato e minuto nelle schede (lista e striscia) e nel banner del
+    player; dopo 3 minuti senza aggiornamenti spariscono. Il video può
+    essere in ritardo sul risultato
 - localStorage della pagina: `tv_team_logos` (cache dei loghi),
   `tv_last_watched` (ultima partita vista), `tv_auto_reopen` (ultima
   riapertura automatica)
 
 ## Problemi noti
-- TheSportsDB risponde HTTP 403 a ogni richiesta dalla TV, quindi i loghi
-  sono sempre le iniziali. Causa non ancora trovata.
+- TheSportsDB risponde HTTP 403 a ogni richiesta dalla TV, quindi le squadre
+  che ESPN non ha (sport diversi da calcio e NBA) restano con le iniziali.
+  Causa non ancora trovata.
 - La verifica automatica completa (giorno nuovo, `/start`, verifica, sblocco)
   e la ripartenza con `restart_bot` non sono ancora state provate dall'inizio
   alla fine.
@@ -327,7 +344,7 @@ vede come `unauthorized`. Dopo l'install il primo `am start` a volte non
 porta l'app in primo piano: ripeterlo. Dopo l'`adb connect` la TV compare
 anche nel selettore dei dispositivi di Android Studio.
 
-- log: `adb logcat -s TvMain BotSession TvWebApp TeamLogoLoader`
+- log: `adb logcat -s TvMain BotSession TvWebApp TeamLogoLoader MatchInfoLoader`
 - tasti: `adb shell input keyevent DPAD_UP|DPAD_CENTER|BACK|MENU|…`
 - schermate: `adb exec-out screencap -p > file.png`. Sulla Sharp questo dà un
   file non valido (il sistema scrive una riga di testo prima del PNG): lì
