@@ -726,7 +726,8 @@
     '.chip.sel{background:rgba(255,77,103,.18);border-color:rgba(255,77,103,.65);color:#fff}',
     '.focus.btn,.focus.chip{background:#fff;color:#0a0e18;transform:scale(1.07);border-color:#fff}',
     '.scroller{flex:1;overflow:hidden;position:relative}',
-    '.content{padding:6px 48px 70px;transition:transform .25s ease}',
+    // position: offsets of the cards always count from here, even before the first translateY
+    '.content{position:relative;padding:6px 48px 70px;transition:transform .25s ease}',
     'h2{font-size:14px;text-transform:uppercase;letter-spacing:1.6px;color:#9aa6bd;margin:14px 4px 12px;',
     '  display:flex;align-items:center;gap:8px;font-weight:700}',
     'h2 .count{color:#fff;background:rgba(255,255,255,.1);border-radius:6px;padding:1px 7px;letter-spacing:0}',
@@ -1079,7 +1080,9 @@
 
   /** Keeps the focused card in view, with its section title when it's in the section's first row. */
   function scrollToCard(card, instant) {
-    var scroller = card.offsetParent;
+    // not offsetParent: once moved, .content has a transform and Chrome makes it the offsetParent,
+    // so the whole list would count as visible
+    var scroller = card.closest('.scroller');
     var viewH = (scroller ? scroller.clientHeight : 400) - 60; // the hints bar covers the bottom
     var grid = card.parentElement, heading = grid.previousElementSibling;
     var firstRow = grid.firstElementChild && Math.abs(card.offsetTop - grid.firstElementChild.offsetTop) < 10;
