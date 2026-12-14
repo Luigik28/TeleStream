@@ -30,6 +30,17 @@ fa al posto suo quello che farebbe l'utente.
    la splash e va a `activity/TvMainActivity` se l'account è attivo,
    altrimenti a `login/TvLoginActivity` (login con QR code:
    `exportLoginToken` + zxing).
+   - metodo secondario, dal pulsante "Accedi con il numero di telefono":
+     numero (`auth.sendCode`), codice (`auth.signIn`), e la password della
+     verifica in due passaggi se l'account ce l'ha (`account.getPassword`,
+     poi `auth.checkPassword` con `SRPHelper`). La password la chiede anche
+     dopo il QR (`SESSION_PASSWORD_NEEDED`). Prende il posto della schermata
+     del QR, che intanto si ferma; BACK torna indietro di un passo. Come
+     upstream: `cleanup(false)` prima di `sendCode` e nel codice i token
+     salvati degli accessi e delle uscite precedenti (`logout_tokens`), così
+     lo stesso account può rientrare senza codice. Lasciando la password le
+     chiavi si rifanno (`cleanup(true)`): il server terrebbe la connessione in
+     attesa della password
    - prima di decidere carica l'account (`UserConfig.loadConfig()`): la
      libreria lo fa solo quando crea `ConnectionsManager`, qualche secondo
      dopo l'avvio, perché `ApplicationLoader.postInitApplication()` nella TV
@@ -109,7 +120,11 @@ o il comportamento del contenitore, qui va adeguato.
   resta in pausa
 - in debug `SharedConfig.debugWebView` abilita il debug remoto del WebView
 - non loggare mai initData: gli URL si loggano senza fragment (`stripFragment`).
-  Lo stesso per il token del login con QR (`TvLoginActivity`)
+  Lo stesso per il token del login con QR e per numero, codice e password del
+  login col telefono (`TvLoginActivity`). Ma nella debug la libreria
+  (`FileLog.dumpResponseAndRequest`, tag `MTProto`) scrive ogni richiesta per
+  intero, con initData, numero e codice: i log della debug non vanno
+  condivisi. Nella release no (`DEBUG_PRIVATE_VERSION` è false)
 
 ### Interfaccia delle partite (`assets/webapp/matches_tv.js`)
 La mini app è di terzi (cherrytelegram.app/telegram-app/app-free) e può
@@ -169,6 +184,11 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - TheSportsDB risponde HTTP 403 a ogni richiesta dalla TV, quindi le squadre
   che ESPN non ha (sport diversi da calcio e NBA) restano con le iniziali.
   Causa non ancora trovata.
+- Il login col numero di telefono è provato sulla Sharp con un account senza
+  verifica in due passaggi: numero, codice arrivato nell'app Telegram, poi
+  bot e partite; e un numero non valido (`PHONE_NUMBER_INVALID`). Non ancora:
+  la password (anche dopo il QR), il codice per SMS o chiamata, l'accesso
+  senza codice con i token salvati.
 - La ripartenza con `restart_bot` (accesso della mini app scaduto) non è
   ancora stata provata. La verifica completa sì (bot appena resettato:
   `/start`, iscrizione ai canali, verifica, sblocco, partite), con la debug

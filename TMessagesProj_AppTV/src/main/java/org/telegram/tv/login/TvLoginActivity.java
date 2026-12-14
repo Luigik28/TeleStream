@@ -3,13 +3,20 @@ package org.telegram.tv.login;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Base64;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -17,6 +24,7 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.AuthTokensHelper;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.LocaleController;
@@ -24,11 +32,15 @@ import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.SRPHelper;
 import org.telegram.messenger.TelegramQRCodeWriter;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.messenger.tv.R;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tv.activity.TvMainActivity;
 
 import java.util.ArrayList;
@@ -49,6 +61,12 @@ import java.util.HashMap;
  *    Refresh button instead of silently fetching/showing a new QR.
  *
  * importLoginToken is intentionally NOT called by the TV — that is the phone's method.
+ *
+ * Second method: the phone number (auth.sendCode, then auth.signIn with the code that Telegram
+ * sends to the account's other devices or by SMS). It takes the place of the QR screen, and the
+ * QR stops meanwhile. Both methods end with the two-step password if the account has one
+ * (SESSION_PASSWORD_NEEDED: account.getPassword, then auth.checkPassword with SRP). The phone
+ * number, the code and the password are never logged.
  */
 public class TvLoginActivity extends Activity implements NotificationCenter.NotificationCenterDelegate {
 
@@ -81,6 +99,32 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
     /** Fires every POLL_INTERVAL_MS while a QR is on screen, to check for confirmation. */
     private final Runnable confirmCheckRunnable = this::checkConfirmation;
 
+    // Login with the phone number: the screen that takes the QR's place, and its step.
+    private static final int STEP_NONE = 0;     // the QR is on screen
+    private static final int STEP_PHONE = 1;
+    private static final int STEP_CODE = 2;
+    private static final int STEP_PASSWORD = 3; // also after the QR, if the account has one
+    private int phoneStep = STEP_NONE;
+    private View qrScreen;
+    private View phoneScreen;
+    private TextView phoneTitle;
+    private TextView phoneText;
+    private TextView phoneMessage;
+    private EditText phoneInput;
+    private Button phoneNext;
+    private Button phoneResend;
+    private Button phoneBack;
+    private boolean phoneBusy;
+    /** Digits only, with the country code. */
+    private String phoneNumber;
+    private String phoneCodeHash;
+    private TLRPC.auth_SentCodeType codeType;
+    private TLRPC.auth_CodeType nextCodeType;
+    private TL_account.Password password;
+    /** The password is asked after the QR (going back returns to it) rather than after the code. */
+    private boolean passwordAfterQr;
+    private Object backCallback; // android.window.OnBackInvokedCallback on API 33+
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -102,8 +146,13 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
 
         // Strings come from LocaleController, not from Android resources (see the layout).
         this.<TextView>findViewById(R.id.tv_title).setText(LocaleController.getString(org.telegram.messenger.R.string.AuthAnotherClient));
-        this.<TextView>findViewById(R.id.login_steps).setText(LocaleController.getString(R.string.tv_login_steps));
+        this.<TextView>findViewById(R.id.login_steps).setText("1. Apri Telegram sul telefono\n"
+            + "2. Vai in Impostazioni → Dispositivi\n"
+            + "3. Tocca «Collega dispositivo desktop»\n"
+            + "4. Inquadra questo codice QR");
         refreshButton.setText(LocaleController.getString(org.telegram.messenger.R.string.Refresh));
+
+        setUpPhoneLogin();
 
         // Fallback: if the session is authorized via a server push we may have missed
         NotificationCenter.getInstance(ACCOUNT).addObserver(this, NotificationCenter.mainUserInfoChanged);
@@ -159,6 +208,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
                 if (destroyed || loginCompleted) return;
+                if (phoneStep != STEP_NONE && !(response instanceof TLRPC.TL_auth_loginTokenSuccess)) return;
 
                 String rt = response != null
                     ? response.getClass().getSimpleName()
@@ -179,6 +229,9 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
 
                 } else if (response instanceof TLRPC.TL_auth_loginTokenMigrateTo) {
                     onMigrateTo((TLRPC.TL_auth_loginTokenMigrateTo) response);
+
+                } else if (isPasswordNeeded(error)) {
+                    askPassword(true);
 
                 } else {
                     int floodWaitSec = parseFloodWaitSeconds(error);
@@ -246,6 +299,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
                 if (destroyed || loginCompleted) return;
+                if (phoneStep != STEP_NONE && !(response instanceof TLRPC.TL_auth_loginTokenSuccess)) return;
                 if (response instanceof TLRPC.TL_auth_loginTokenSuccess) {
                     Log.d(TAG, "confirmation check → loginTokenSuccess!");
                     statusText.setText("Login rilevato! Completamento…");
@@ -269,6 +323,10 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
                         pendingTokenExpires = t.expires;
                         markExpired();
                     }
+
+                } else if (isPasswordNeeded(error)) {
+                    Log.d(TAG, "confirmation check → two-step password needed");
+                    askPassword(true);
 
                 } else {
                     int floodWaitSec = parseFloodWaitSeconds(error);
@@ -318,11 +376,17 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
             return;
         }
 
+        completeLogin((TLRPC.TL_auth_authorization) success.authorization);
+    }
+
+    /** Saves the account and goes to the bot: the end of both the QR and the phone number. */
+    private void completeLogin(TLRPC.TL_auth_authorization auth) {
+        if (loginCompleted) return;
         loginCompleted = true;
         destroyed = true;
         handler.removeCallbacksAndMessages(null);
+        if (phoneInput != null) hideKeyboard();
 
-        TLRPC.TL_auth_authorization auth = (TLRPC.TL_auth_authorization) success.authorization;
         Log.d(TAG, "onAuthSuccess: userId=" + auth.user.id
             + ", dcId=" + ConnectionsManager.getInstance(ACCOUNT).getCurrentDatacenterId());
 
@@ -347,6 +411,10 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         MessagesController.getInstance(ACCOUNT).loadAppConfig();
         MediaDataController.getInstance(ACCOUNT).loadStickersByEmojiOrName(
             AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME, false, true);
+        // As upstream: a later login with the phone number on this TV can then skip the code
+        if (auth.future_auth_token != null) {
+            AuthTokensHelper.saveLogInToken(auth);
+        }
 
         Log.d(TAG, "onAuthSuccess: calling navigateToMain");
         navigateToMain();
@@ -388,6 +456,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
                 if (destroyed || loginCompleted) return;
+                if (phoneStep != STEP_NONE && !(response instanceof TLRPC.TL_auth_loginTokenSuccess)) return;
                 String rt = response != null ? response.getClass().getSimpleName()
                     : ("error=" + (error != null ? error.text : "null"));
                 Log.d(TAG, "importLoginToken DC" + migrate.dc_id + " → " + rt);
@@ -395,6 +464,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
                     onAuthSuccess((TLRPC.TL_auth_loginTokenSuccess) response);
                 } else if (response instanceof TLRPC.TL_auth_loginTokenMigrateTo) {
                     onMigrateTo((TLRPC.TL_auth_loginTokenMigrateTo) response);
+                } else if (isPasswordNeeded(error)) {
+                    askPassword(true);
                 } else {
                     // No response or error: retry exportLoginToken from scratch
                     Log.w(TAG, "importLoginToken failed, retrying exportLoginToken");
@@ -403,6 +474,577 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
             }),
             ConnectionsManager.RequestFlagWithoutLogin
         );
+    }
+
+    // ─── Login with the phone number ──────────────────────────────────────────
+
+    private void setUpPhoneLogin() {
+        qrScreen = findViewById(R.id.qr_screen);
+        phoneScreen = findViewById(R.id.phone_screen);
+        phoneTitle = findViewById(R.id.phone_title);
+        phoneText = findViewById(R.id.phone_text);
+        phoneMessage = findViewById(R.id.phone_message);
+        phoneInput = findViewById(R.id.phone_input);
+        phoneNext = findViewById(R.id.phone_next);
+        phoneResend = findViewById(R.id.phone_resend);
+        phoneBack = findViewById(R.id.phone_back);
+
+        Button start = findViewById(R.id.phone_login_button);
+        start.setText("Accedi con il numero di telefono");
+        start.setOnClickListener(v -> startPhoneLogin());
+        phoneNext.setOnClickListener(v -> onPhoneNext());
+        phoneResend.setOnClickListener(v -> resendCode());
+        phoneBack.setOnClickListener(v -> phoneGoBack());
+        phoneInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (event == null || event.getAction() == KeyEvent.ACTION_DOWN) onPhoneNext();
+            return true;
+        });
+        // The code goes by itself once it has all its digits
+        phoneInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (phoneStep == STEP_CODE && !phoneBusy && codeType != null && codeType.length > 0
+                        && !isWordCode() && s.toString().replaceAll("[^0-9]", "").length() == codeType.length) {
+                    onPhoneNext();
+                }
+            }
+        });
+    }
+
+    private void startPhoneLogin() {
+        Log.d(TAG, "phone login");
+        stopQr();
+        showStep(STEP_PHONE);
+    }
+
+    /** Back to the QR, with a new token: the one on screen may have expired meanwhile. */
+    private void showQrScreen() {
+        Log.d(TAG, "back to the QR");
+        showStep(STEP_NONE);
+        hideKeyboard();
+        currentToken = null;
+        pendingToken = null;
+        qrImageView.setVisibility(View.INVISIBLE);
+        refreshButton.setVisibility(View.GONE);
+        statusText.setText(LocaleController.getString(org.telegram.messenger.R.string.Loading));
+        findViewById(R.id.phone_login_button).requestFocus();
+        pollExportToken();
+    }
+
+    private void stopQr() {
+        handler.removeCallbacks(fetchRunnable);
+        handler.removeCallbacks(confirmCheckRunnable);
+    }
+
+    private void showStep(int step) {
+        phoneStep = step;
+        boolean phone = step != STEP_NONE;
+        qrScreen.setVisibility(phone ? View.GONE : View.VISIBLE);
+        phoneScreen.setVisibility(phone ? View.VISIBLE : View.GONE);
+        updateBackCallback(phone);
+        if (!phone) return;
+
+        setBusy(false);
+        setMessage(null, false);
+        phoneResend.setVisibility(View.GONE);
+        switch (step) {
+            case STEP_PHONE:
+                phoneTitle.setText("Accedi con il numero di telefono");
+                phoneText.setText("Scrivi il numero del tuo account Telegram con il prefisso: +39 per "
+                    + "l'Italia c'è già. Telegram ti manda un codice per entrare.");
+                setInputType(InputType.TYPE_CLASS_PHONE);
+                phoneInput.setHint("+39 333 123 4567");
+                phoneInput.setText(phoneNumber != null ? "+" + phoneNumber : "+39 ");
+                phoneNext.setText("Invia il codice");
+                phoneBack.setText("Usa il codice QR");
+                break;
+            case STEP_CODE:
+                phoneTitle.setText("Inserisci il codice");
+                phoneText.setText(codeDescription());
+                setInputType(isWordCode() ? InputType.TYPE_CLASS_TEXT : InputType.TYPE_CLASS_NUMBER);
+                phoneInput.setHint(codeType != null && codeType.length > 0 && !isWordCode()
+                    ? "Codice di " + codeType.length + " cifre" : "Codice");
+                phoneInput.setText("");
+                phoneNext.setText("Accedi");
+                phoneBack.setText("Cambia numero");
+                if (nextCodeType != null) {
+                    phoneResend.setText(resendLabel());
+                    phoneResend.setVisibility(View.VISIBLE);
+                }
+                break;
+            case STEP_PASSWORD:
+                phoneTitle.setText("Verifica in due passaggi");
+                phoneText.setText(passwordDescription());
+                setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                phoneInput.setHint("Password");
+                phoneInput.setText("");
+                phoneNext.setText("Accedi");
+                phoneBack.setText(passwordAfterQr ? "Usa il codice QR" : "Cambia numero");
+                break;
+        }
+        phoneInput.setSelection(phoneInput.length());
+        phoneInput.requestFocus();
+        showKeyboard();
+    }
+
+    private void setInputType(int type) {
+        phoneInput.setInputType(type);
+        phoneInput.setTypeface(android.graphics.Typeface.DEFAULT); // passwords switch to monospace
+    }
+
+    private void onPhoneNext() {
+        if (phoneBusy || loginCompleted) return;
+        switch (phoneStep) {
+            case STEP_PHONE: sendCode(); break;
+            case STEP_CODE: signIn(); break;
+            case STEP_PASSWORD: checkPassword(false); break;
+        }
+    }
+
+    /** BACK and the "Cambia numero" / "Usa il codice QR" button. */
+    private void phoneGoBack() {
+        switch (phoneStep) {
+            case STEP_CODE:
+                cancelCode();
+                showStep(STEP_PHONE);
+                break;
+            case STEP_PASSWORD:
+                // The server keeps this connection waiting for the password, whatever is asked
+                // next: new keys drop the half-done login.
+                Log.d(TAG, "two-step password abandoned: new keys");
+                password = null;
+                phoneCodeHash = null;
+                ConnectionsManager.getInstance(ACCOUNT).cleanup(true);
+                if (passwordAfterQr) showQrScreen(); else showStep(STEP_PHONE);
+                break;
+            default:
+                showQrScreen();
+                break;
+        }
+    }
+
+    /** Step 1: the number, and Telegram sends the code. */
+    private void sendCode() {
+        String digits = phoneDigits(phoneInput.getText().toString());
+        if (digits.length() < 8) {
+            setMessage("Il numero è troppo corto: scrivilo con il prefisso, per esempio +39 333 123 4567.", true);
+            return;
+        }
+        phoneNumber = digits;
+        setBusy(true);
+        setMessage("Invio del codice…", false);
+        hideKeyboard();
+
+        TLRPC.TL_codeSettings settings = new TLRPC.TL_codeSettings();
+        addSavedTokens(settings);
+        TLRPC.TL_auth_sendCode req = new TLRPC.TL_auth_sendCode();
+        req.api_id = BuildVars.APP_ID;
+        req.api_hash = BuildVars.APP_HASH;
+        req.phone_number = digits;
+        req.settings = settings;
+        // As upstream's LoginActivity: a clean connection, without what the QR left pending
+        ConnectionsManager.getInstance(ACCOUNT).cleanup(false);
+        Log.d(TAG, "sendCode");
+        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (destroyed || loginCompleted || phoneStep != STEP_PHONE) return;
+            Log.d(TAG, "sendCode → " + describe(response, error));
+            setBusy(false);
+            if (response instanceof TLRPC.TL_auth_sentCodeSuccess) {
+                onAuthorization(((TLRPC.TL_auth_sentCodeSuccess) response).authorization);
+            } else if (response instanceof TLRPC.TL_auth_sentCode) {
+                onCodeSent((TLRPC.TL_auth_sentCode) response);
+            } else if (response instanceof TLRPC.TL_auth_sentCodePaymentRequired) {
+                setMessage("Per mandare il codice a questo numero Telegram chiede un pagamento: "
+                    + "entra con il codice QR.", true);
+            } else if (isPasswordNeeded(error)) {
+                askPassword(false);
+            } else {
+                setMessage(errorText(error), true);
+            }
+        }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin
+            | ConnectionsManager.RequestFlagTryDifferentDc | ConnectionsManager.RequestFlagEnableUnauthorized);
+    }
+
+    /**
+     * As upstream: the tokens of earlier logins and logouts on this TV, so that Telegram can let
+     * the same account in again without a code (auth.sentCodeSuccess).
+     */
+    private static void addSavedTokens(TLRPC.TL_codeSettings settings) {
+        ArrayList<byte[]> tokens = new ArrayList<>();
+        ArrayList<TLRPC.TL_auth_authorization> logins = AuthTokensHelper.getSavedLogInTokens();
+        if (logins != null) {
+            for (TLRPC.TL_auth_authorization t : logins) {
+                if (t.future_auth_token != null && tokens.size() < 20) tokens.add(t.future_auth_token);
+            }
+        }
+        ArrayList<TLRPC.TL_auth_loggedOut> logouts = AuthTokensHelper.getSavedLogOutTokens();
+        if (logouts != null) {
+            for (TLRPC.TL_auth_loggedOut t : logouts) {
+                if (t.future_auth_token != null && tokens.size() < 20) tokens.add(t.future_auth_token);
+            }
+            AuthTokensHelper.saveLogOutTokens(logouts);
+        }
+        if (!tokens.isEmpty()) {
+            settings.logout_tokens = tokens;
+            settings.flags |= 64;
+        }
+    }
+
+    private void onCodeSent(TLRPC.TL_auth_sentCode sent) {
+        if (sent.type instanceof TLRPC.TL_auth_sentCodeTypeSetUpEmailRequired
+                || sent.type instanceof TLRPC.TL_auth_sentCodeTypeFirebaseSms) {
+            // Telegram wants an email set up, or a check this app can't do
+            setMessage("Telegram non può mandare il codice a questa TV: entra con il codice QR.", true);
+            return;
+        }
+        phoneCodeHash = sent.phone_code_hash;
+        codeType = sent.type;
+        nextCodeType = sent.next_type;
+        Log.d(TAG, "code sent: " + (codeType != null ? codeType.getClass().getSimpleName() : "?")
+            + (nextCodeType != null ? ", next " + nextCodeType.getClass().getSimpleName() : ""));
+        showStep(STEP_CODE);
+    }
+
+    private String codeDescription() {
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeApp) {
+            return "Telegram ti ha mandato il codice sugli altri dispositivi dove hai l'account: "
+                + "aprilo sul telefono, nella chat «Telegram».";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeSmsWord) {
+            return "Ti abbiamo mandato un SMS: scrivi la parola che contiene.";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeSmsPhrase) {
+            return "Ti abbiamo mandato un SMS: scrivi la frase che contiene.";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeSms) {
+            return "Ti abbiamo mandato il codice con un SMS.";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeCall) {
+            return "Riceverai una chiamata che ti detta il codice.";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeMissedCall
+                || codeType instanceof TLRPC.TL_auth_sentCodeTypeFlashCall) {
+            return "Riceverai una chiamata: il codice sono le ultime cifre del numero che chiama.";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeEmailCode) {
+            String pattern = codeType.email_pattern;
+            return "Ti abbiamo mandato il codice per email"
+                + (pattern != null && !pattern.isEmpty() ? " (" + pattern + ")" : "") + ".";
+        }
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeFragmentSms) {
+            return "Il codice è su Fragment (fragment.com), nei messaggi del tuo numero anonimo.";
+        }
+        return "Scrivi il codice che hai ricevuto.";
+    }
+
+    private boolean isWordCode() {
+        return codeType instanceof TLRPC.TL_auth_sentCodeTypeSmsWord
+            || codeType instanceof TLRPC.TL_auth_sentCodeTypeSmsPhrase;
+    }
+
+    private String resendLabel() {
+        if (nextCodeType instanceof TLRPC.TL_auth_codeTypeSms) return "Mandalo con un SMS";
+        if (nextCodeType instanceof TLRPC.TL_auth_codeTypeCall
+                || nextCodeType instanceof TLRPC.TL_auth_codeTypeFlashCall
+                || nextCodeType instanceof TLRPC.TL_auth_codeTypeMissedCall) return "Chiamami";
+        if (nextCodeType instanceof TLRPC.TL_auth_codeTypeFragmentSms) return "Mandalo su Fragment";
+        return "Mandalo di nuovo";
+    }
+
+    private void resendCode() {
+        if (phoneBusy || phoneCodeHash == null) return;
+        setBusy(true);
+        setMessage("Invio del codice…", false);
+        TLRPC.TL_auth_resendCode req = new TLRPC.TL_auth_resendCode();
+        req.phone_number = phoneNumber;
+        req.phone_code_hash = phoneCodeHash;
+        Log.d(TAG, "resendCode");
+        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (destroyed || loginCompleted || phoneStep != STEP_CODE) return;
+            Log.d(TAG, "resendCode → " + describe(response, error));
+            setBusy(false);
+            if (response instanceof TLRPC.TL_auth_sentCode) {
+                onCodeSent((TLRPC.TL_auth_sentCode) response);
+            } else if (error != null && error.text != null && error.text.contains("PHONE_CODE_EXPIRED")) {
+                showStep(STEP_PHONE);
+                setMessage(errorText(error), true);
+            } else {
+                setMessage(errorText(error), true);
+            }
+        }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+    }
+
+    /** Leaving the code: Telegram stops sending it (SMS, calls). */
+    private void cancelCode() {
+        if (phoneCodeHash == null || phoneNumber == null) return;
+        TLRPC.TL_auth_cancelCode req = new TLRPC.TL_auth_cancelCode();
+        req.phone_number = phoneNumber;
+        req.phone_code_hash = phoneCodeHash;
+        phoneCodeHash = null;
+        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> {},
+            ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+    }
+
+    /** Step 2: the code. */
+    private void signIn() {
+        String code = phoneInput.getText().toString().trim();
+        if (!isWordCode()) code = code.replaceAll("[^0-9]", "");
+        if (code.isEmpty()) {
+            setMessage("Scrivi il codice.", true);
+            return;
+        }
+        setBusy(true);
+        setMessage("Accesso in corso…", false);
+        hideKeyboard();
+        TLRPC.TL_auth_signIn req = new TLRPC.TL_auth_signIn();
+        req.phone_number = phoneNumber;
+        req.phone_code_hash = phoneCodeHash;
+        if (codeType instanceof TLRPC.TL_auth_sentCodeTypeEmailCode) {
+            TLRPC.TL_emailVerificationCode verification = new TLRPC.TL_emailVerificationCode();
+            verification.code = code;
+            req.email_verification = verification;
+            req.flags |= 2;
+        } else {
+            req.phone_code = code;
+            req.flags |= 1;
+        }
+        Log.d(TAG, "signIn");
+        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (destroyed || loginCompleted || phoneStep != STEP_CODE) return;
+            Log.d(TAG, "signIn → " + describe(response, error));
+            setBusy(false);
+            if (response instanceof TLRPC.auth_Authorization) {
+                onAuthorization((TLRPC.auth_Authorization) response);
+            } else if (isPasswordNeeded(error)) {
+                askPassword(false);
+            } else if (error != null && error.text != null && error.text.contains("PHONE_CODE_EXPIRED")) {
+                phoneCodeHash = null;
+                showStep(STEP_PHONE);
+                setMessage(errorText(error), true);
+            } else {
+                setMessage(errorText(error), true);
+                phoneInput.setText("");
+                showKeyboard();
+            }
+        }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+    }
+
+    private void onAuthorization(TLRPC.auth_Authorization auth) {
+        if (auth instanceof TLRPC.TL_auth_authorization) {
+            Log.d(TAG, "phone login done");
+            completeLogin((TLRPC.TL_auth_authorization) auth);
+        } else {
+            // TL_auth_authorizationSignUpRequired: no account with this number
+            phoneCodeHash = null;
+            showStep(STEP_PHONE);
+            setMessage("Questo numero non ha un account Telegram: crealo dall'app sul telefono.", true);
+        }
+    }
+
+    /** Step 3, after the code or after the QR: the account's two-step password. */
+    private void askPassword(boolean afterQr) {
+        Log.d(TAG, "two-step password needed" + (afterQr ? " (after the QR)" : ""));
+        passwordAfterQr = afterQr;
+        stopQr();
+        password = null;
+        showStep(STEP_PASSWORD);
+        loadPassword(false);
+    }
+
+    /** account.getPassword; with retry, it then checks the password typed (SRP_ID_INVALID). */
+    private void loadPassword(boolean thenCheck) {
+        setBusy(true);
+        setMessage(thenCheck ? "Controllo della password…" : "Un attimo…", false);
+        ConnectionsManager.getInstance(ACCOUNT).sendRequest(new TL_account.getPassword(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (destroyed || loginCompleted || phoneStep != STEP_PASSWORD) return;
+            setBusy(false);
+            if (response instanceof TL_account.Password) {
+                password = (TL_account.Password) response;
+                phoneText.setText(passwordDescription());
+                setMessage(null, false);
+                if (thenCheck) checkPassword(true);
+            } else {
+                Log.d(TAG, "getPassword → " + describe(response, error));
+                setMessage(errorText(error), true);
+            }
+        }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+    }
+
+    private String passwordDescription() {
+        String text = "Il tuo account è protetto da una password: scrivila per entrare.";
+        if (password != null && password.hint != null && !password.hint.isEmpty()) {
+            text += "\nSuggerimento: " + password.hint;
+        }
+        return text;
+    }
+
+    private void checkPassword(boolean retried) {
+        String typed = phoneInput.getText().toString();
+        if (typed.isEmpty()) {
+            setMessage("Scrivi la password.", true);
+            return;
+        }
+        if (password == null) {
+            loadPassword(true);
+            return;
+        }
+        if (!(password.current_algo instanceof TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)) {
+            setMessage("Telegram usa per questa password un sistema che l'app non conosce: "
+                + "entra dal telefono o aggiorna l'app.", true);
+            return;
+        }
+        setBusy(true);
+        setMessage("Controllo della password…", false);
+        hideKeyboard();
+        final TL_account.Password current = password;
+        // SRP: a few hundred ms of hashing, off the main thread (as upstream)
+        Utilities.globalQueue.postRunnable(() -> {
+            TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow algo =
+                (TLRPC.TL_passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow) current.current_algo;
+            byte[] x = SRPHelper.getX(AndroidUtilities.getStringBytes(typed), algo);
+            TLRPC.TL_inputCheckPasswordSRP srp = SRPHelper.startCheck(x, current.srp_id, current.srp_B, algo);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (destroyed || loginCompleted || phoneStep != STEP_PASSWORD) return;
+                if (srp == null) {
+                    setBusy(false);
+                    setMessage("Password sbagliata.", true);
+                    return;
+                }
+                TLRPC.TL_auth_checkPassword req = new TLRPC.TL_auth_checkPassword();
+                req.password = srp;
+                Log.d(TAG, "checkPassword");
+                ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (destroyed || loginCompleted || phoneStep != STEP_PASSWORD) return;
+                    Log.d(TAG, "checkPassword → " + describe(response, error));
+                    setBusy(false);
+                    if (response instanceof TLRPC.auth_Authorization) {
+                        onAuthorization((TLRPC.auth_Authorization) response);
+                    } else if (!retried && error != null && "SRP_ID_INVALID".equals(error.text)) {
+                        password = null;
+                        loadPassword(true); // the password data changed: once more with the new
+                    } else {
+                        setMessage(errorText(error), true);
+                        phoneInput.setText("");
+                        showKeyboard();
+                    }
+                }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+            });
+        });
+    }
+
+    private static boolean isPasswordNeeded(TLRPC.TL_error error) {
+        return error != null && error.text != null && error.text.contains("SESSION_PASSWORD_NEEDED");
+    }
+
+    /**
+     * The number typed, as digits with the country code. Without "+" or "00" it is taken as an
+     * Italian number, unless it is long enough to have its own country code.
+     */
+    private static String phoneDigits(String typed) {
+        String t = typed.trim();
+        String digits = t.replaceAll("[^0-9]", "");
+        if (t.startsWith("+")) return digits;
+        if (digits.startsWith("00")) return digits.substring(2);
+        return digits.length() <= 10 ? "39" + digits : digits;
+    }
+
+    /** What to tell the user about an error: never the number, the code or the password. */
+    private static String errorText(TLRPC.TL_error error) {
+        if (error == null || error.text == null || error.code == -1000) {
+            return "Telegram non risponde: controlla la connessione e riprova.";
+        }
+        String t = error.text;
+        if (t.contains("PHONE_NUMBER_INVALID")) return "Numero non valido: controlla il prefisso e il numero.";
+        if (t.contains("PHONE_NUMBER_BANNED")) return "Questo numero è stato bloccato da Telegram.";
+        if (t.contains("PHONE_NUMBER_FLOOD") || t.contains("PHONE_PASSWORD_FLOOD")) {
+            return "Troppi tentativi con questo numero: riprova più tardi.";
+        }
+        if (t.contains("PHONE_CODE_EMPTY") || t.contains("PHONE_CODE_INVALID") || t.contains("EMAIL_CODE_INVALID")) {
+            return "Codice sbagliato: controllalo e riprova.";
+        }
+        if (t.contains("PHONE_CODE_EXPIRED")) return "Il codice è scaduto: richiedine un altro.";
+        if (t.contains("PASSWORD_HASH_INVALID")) return "Password sbagliata.";
+        int wait = parseFloodWaitSeconds(error);
+        if (wait > 0) {
+            String time = wait < 60 ? wait + " secondi"
+                : wait < 3600 ? (wait + 59) / 60 + " minuti"
+                : (wait + 3599) / 3600 + " ore";
+            return "Troppi tentativi: riprova tra " + time + ".";
+        }
+        return "Telegram ha risposto con un errore (" + t + "): riprova.";
+    }
+
+    /** For the log: the response's class or the error, nothing of what was typed. */
+    private static String describe(TLObject response, TLRPC.TL_error error) {
+        if (response != null) return response.getClass().getSimpleName();
+        return "error " + (error != null ? error.code + " " + error.text : "null");
+    }
+
+    private void setBusy(boolean busy) {
+        phoneBusy = busy;
+        phoneNext.setEnabled(!busy);
+        phoneResend.setEnabled(!busy);
+        phoneNext.setAlpha(busy ? 0.5f : 1f);
+    }
+
+    private void setMessage(String text, boolean error) {
+        phoneMessage.setText(text != null ? text : "");
+        phoneMessage.setTextColor(error ? 0xFFFF6B6B : 0xFF99AABB);
+    }
+
+    private void showKeyboard() {
+        phoneInput.postDelayed(() -> {
+            if (destroyed || phoneStep == STEP_NONE || !phoneInput.hasFocus()) return;
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(phoneInput, InputMethodManager.SHOW_IMPLICIT);
+        }, 150);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(phoneInput.getWindowToken(), 0);
+    }
+
+    // BACK goes one step back in the phone login; on the QR it leaves the app as before.
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && phoneStep != STEP_NONE) {
+            phoneGoBack();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    /**
+     * Also needed: the library's manifest enables the Android 13+ back dispatcher, which on some
+     * TVs skips onKeyDown(KEYCODE_BACK) (see TvSettingsActivity). Registered only while the phone
+     * login is on screen, so that on the QR BACK still leaves.
+     */
+    private void updateBackCallback(boolean phone) {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (phone && backCallback == null) {
+            backCallback = BackInvokedRegistration.register(this, this::phoneGoBack);
+        } else if (!phone && backCallback != null) {
+            BackInvokedRegistration.unregister(this, backCallback);
+            backCallback = null;
+        }
+    }
+
+    @androidx.annotation.RequiresApi(33)
+    private static final class BackInvokedRegistration {
+        static Object register(Activity activity, Runnable action) {
+            android.window.OnBackInvokedCallback callback = action::run;
+            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            return callback;
+        }
+
+        static void unregister(Activity activity, Object callback) {
+            activity.getOnBackInvokedDispatcher()
+                .unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) callback);
+        }
     }
 
     private void showQr(byte[] token) {
@@ -435,6 +1077,10 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         super.onDestroy();
         destroyed = true;
         handler.removeCallbacksAndMessages(null);
+        if (backCallback != null && Build.VERSION.SDK_INT >= 33) {
+            BackInvokedRegistration.unregister(this, backCallback);
+            backCallback = null;
+        }
         NotificationCenter.getInstance(ACCOUNT)
             .removeObserver(this, NotificationCenter.mainUserInfoChanged);
         Log.d(TAG, "onDestroy");

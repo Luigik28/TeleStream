@@ -1,90 +1,229 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- I testi sono impostati da TvLoginActivity con LocaleController: le stringhe
-     non sono più nelle risorse Android (plugin org.telegram.build-app-plugin),
-     quindi qui si usa solo tools:text per l'anteprima. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- I testi sono impostati da TvLoginActivity (con LocaleController o scritti nel codice): le
+     stringhe non sono più nelle risorse Android (plugin org.telegram.build-app-plugin), quindi
+     qui si usa solo tools:text per l'anteprima.
+     Two screens: the QR (main method) and, in its place, the login with the phone number. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#1C2733"
-    android:orientation="horizontal"
-    android:gravity="center">
+    android:background="#1C2733">
 
-    <!-- Left panel: title + instructions -->
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingStart="80dp"
-        android:paddingEnd="40dp"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:id="@+id/tv_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            tools:text="@string/AuthAnotherClient"
-            android:textColor="#FFFFFF"
-            android:textSize="36sp"
-            android:textStyle="bold"
-            android:layout_marginBottom="24dp" />
-
-        <TextView
-            android:id="@+id/status_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            tools:text="@string/Loading"
-            android:textColor="#99AABB"
-            android:textSize="18sp"
-            android:lineSpacingMultiplier="1.4" />
-
-        <TextView
-            android:id="@+id/login_steps"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            tools:text="@string/tv_login_steps"
-            android:textColor="#668899"
-            android:textSize="14sp"
-            android:lineSpacingMultiplier="1.5"
-            android:layout_marginTop="32dp" />
-
-    </LinearLayout>
-
-    <!-- Right panel: QR code + refresh button -->
-    <LinearLayout
-        android:layout_width="0dp"
+        android:id="@+id/qr_screen"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:orientation="vertical"
+        android:orientation="horizontal"
         android:gravity="center">
 
-        <ImageView
-            android:id="@+id/qr_image"
-            android:layout_width="280dp"
-            android:layout_height="280dp"
-            android:background="#FFFFFF"
-            android:padding="12dp"
-            android:scaleType="fitXY"
-            android:visibility="invisible" />
-
-        <Button
-            android:id="@+id/refresh_button"
-            android:layout_width="wrap_content"
+        <!-- Left panel: title + instructions + the other method -->
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            tools:text="@string/Refresh"
-            android:textSize="16sp"
-            android:paddingStart="32dp"
-            android:paddingEnd="32dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:background="@drawable/tv_link_button_bg"
-            android:textColor="#FFFFFF"
-            android:visibility="gone" />
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingStart="80dp"
+            android:paddingEnd="40dp"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tv_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                tools:text="@string/AuthAnotherClient"
+                android:textColor="#FFFFFF"
+                android:textSize="36sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="24dp" />
+
+            <TextView
+                android:id="@+id/status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                tools:text="@string/Loading"
+                android:textColor="#99AABB"
+                android:textSize="18sp"
+                android:lineSpacingMultiplier="1.4" />
+
+            <TextView
+                android:id="@+id/login_steps"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                tools:text="1. Apri Telegram sul telefono"
+                android:textColor="#668899"
+                android:textSize="14sp"
+                android:lineSpacingMultiplier="1.5"
+                android:layout_marginTop="32dp" />
+
+            <Button
+                android:id="@+id/phone_login_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="36dp"
+                tools:text="Accedi con il numero di telefono"
+                android:textSize="15sp"
+                android:textAllCaps="false"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:background="@drawable/tv_secondary_button_bg"
+                android:textColor="#FFFFFF" />
+
+        </LinearLayout>
+
+        <!-- Right panel: QR code + refresh button -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center">
+
+            <ImageView
+                android:id="@+id/qr_image"
+                android:layout_width="280dp"
+                android:layout_height="280dp"
+                android:background="#FFFFFF"
+                android:padding="12dp"
+                android:scaleType="fitXY"
+                android:visibility="invisible" />
+
+            <Button
+                android:id="@+id/refresh_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                tools:text="@string/Refresh"
+                android:textSize="16sp"
+                android:paddingStart="32dp"
+                android:paddingEnd="32dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:background="@drawable/tv_link_button_bg"
+                android:textColor="#FFFFFF"
+                android:visibility="gone" />
+
+        </LinearLayout>
 
     </LinearLayout>
 
-</LinearLayout>
+    <!-- Login with the phone number: number, then code, then the two-step password if the
+         account has one. In the upper part of the screen, so the keyboard doesn't cover the
+         field. -->
+    <LinearLayout
+        android:id="@+id/phone_screen"
+        android:layout_width="720dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="64dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/phone_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            tools:text="Accedi con il numero di telefono"
+            android:textColor="#FFFFFF"
+            android:textSize="32sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/phone_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            tools:text="Scrivi il numero del tuo account Telegram, con il prefisso."
+            android:textColor="#99AABB"
+            android:textSize="18sp"
+            android:lineSpacingMultiplier="1.3" />
+
+        <!-- flagNoExtractUi: on a TV the keyboard would otherwise take the whole screen -->
+        <EditText
+            android:id="@+id/phone_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:background="@drawable/tv_input_bg"
+            android:importantForAutofill="no"
+            android:imeOptions="actionGo|flagNoExtractUi"
+            android:inputType="phone"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp"
+            android:singleLine="true"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#4D6275"
+            android:textSize="26sp"
+            tools:text="+39 " />
+
+        <TextView
+            android:id="@+id/phone_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="24dp"
+            android:textSize="16sp"
+            tools:text="Numero non valido: controlla il prefisso e il numero."
+            tools:textColor="#FF6B6B" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/phone_next"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                tools:text="Invia il codice"
+                android:textSize="16sp"
+                android:textAllCaps="false"
+                android:paddingStart="32dp"
+                android:paddingEnd="32dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:background="@drawable/tv_link_button_bg"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/phone_resend"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                tools:text="Mandalo con un SMS"
+                android:textSize="15sp"
+                android:textAllCaps="false"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:background="@drawable/tv_secondary_button_bg"
+                android:textColor="#FFFFFF"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/phone_back"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                tools:text="Usa il codice QR"
+                android:textSize="15sp"
+                android:textAllCaps="false"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:background="@drawable/tv_secondary_button_bg"
+                android:textColor="#FFFFFF" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>
