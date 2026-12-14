@@ -49,6 +49,9 @@ import java.util.List;
  * ({@link TvMatchesActivity}) use the whole screen instead ({@link #isTvLayout}).
  *
  * Links the mini app asks to open are not followed: there's nowhere to open them on the TV.
+ *
+ * In auto-close mode (the bot's verification) the page isn't shown: it loads and runs as usual,
+ * under a loading screen that looks like {@link org.telegram.tv.activity.TvMainActivity}'s.
  */
 public class TvWebAppActivity extends Activity implements BotWebViewContainer.Delegate {
 
@@ -143,6 +146,8 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     private int lastViewportHeight;
 
     private boolean autoClose;
+    private TextView coverStatus;
+    private Runnable coverDots;
     private long openedAt;
     private long readyAt;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -160,6 +165,8 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         buildUi();
 
         if (!PhoneSpoof.isWebViewSupported()) {
+            android.util.Log.w(TAG, "WebView not supported");
+            if (autoClose) { finishAuto(false); return; }
             showStatus("Il WebView di questa TV non supporta le mini app di Telegram.\n"
                 + "Aggiorna \"Android System WebView\" dal Play Store.");
             return;
@@ -196,6 +203,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(autoCloseCheck);
+        if (coverDots != null) handler.removeCallbacks(coverDots);
         if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
             BackInvokedRegistration.unregister(this, backInvokedCallback);
         }
@@ -259,11 +267,74 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         root.addView(cursor, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        if (autoClose) {
+            addVerificationCover();
+            setPointerEnabled(false); // nothing to touch: the page works by itself
+        }
+
         setContentView(root);
 
         // Scale the phone to fit the TV's height and keep the pointer inside it.
         root.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> fitPhone());
     }
+
+    /**
+     * Auto-close mode: a loading screen over the page, as on the connection screen. The page
+     * stays visible to Android and to itself (an invisible WebView may stop drawing, and the
+     * page can tell): it's only covered, so it loads and runs as it would on a phone.
+     */
+    private void addVerificationCover() {
+        FrameLayout cover = new FrameLayout(this);
+        cover.setBackgroundColor(TV_BACKGROUND);
+        cover.setClickable(true);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        cover.addView(column, new FrameLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        column.addView(spinner, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        coverStatus = new TextView(this);
+        coverStatus.setTextColor(0xFFFFFFFF);
+        coverStatus.setTextSize(22f);
+        coverStatus.setGravity(Gravity.CENTER);
+        coverStatus.setTypeface(null, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(20);
+        column.addView(coverStatus, statusLp);
+
+        TextView detail = new TextView(this);
+        detail.setText("Il bot sta controllando l'accesso, ci vuole qualche secondo");
+        detail.setTextColor(0xFFA9B3C7);
+        detail.setTextSize(16f);
+        detail.setGravity(Gravity.CENTER);
+        detail.setLineSpacing(0, 1.3f);
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailLp.topMargin = dp(10);
+        column.addView(detail, detailLp);
+
+        root.addView(cover, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final String base = "Verifica in corso";
+        final String[] frames = {base, base + ".", base + "..", base + "..."};
+        final int[] i = {0};
+        coverDots = new Runnable() {
+            @Override public void run() {
+                coverStatus.setText(frames[i[0]++ % frames.length]);
+                handler.postDelayed(this, 500);
+            }
+        };
+        handler.post(coverDots);
+    }
+
+    /** The connection screen's accent ({@link org.telegram.tv.activity.TvMainActivity}). */
+    private static final int ACCENT = 0xFFFF4D67;
 
     /**
      * True for pages that draw their own full-screen TV interface (see {@link TvMatchesActivity}):
@@ -582,6 +653,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
 
     private void fail(String message) {
         android.util.Log.w(TAG, message);
+        if (autoClose) { finishAuto(false); return; } // under the cover nobody would see it
         showStatus("❌ " + message + "\n\nPremi BACK per tornare indietro");
     }
 
@@ -614,8 +686,16 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     }
 
     private void finishAuto(boolean loaded) {
+        if (isFinishing()) return;
         setResult(RESULT_OK, new Intent().putExtra(RESULT_LOADED, loaded));
         finish();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        // auto-close: back to the connection screen, which looks the same, without animation
+        if (autoClose) overridePendingTransition(0, 0);
     }
 
     // ─── Links opened by the mini app ─────────────────────────────────────────

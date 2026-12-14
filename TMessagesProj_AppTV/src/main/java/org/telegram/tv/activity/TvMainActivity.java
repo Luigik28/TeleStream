@@ -418,6 +418,8 @@ public class TvMainActivity extends Activity
         if (autoClose) TvWebAppActivity.withAutoClose(intent);
         webAppSourceMessage = msg;
         startActivityForResult(intent, REQUEST_WEB_APP);
+        // auto-close: the mini app is covered by a loading screen like this one, so no animation
+        if (autoClose) overridePendingTransition(0, 0);
     }
 
     @Override

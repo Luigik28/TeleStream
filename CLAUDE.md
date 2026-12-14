@@ -73,7 +73,13 @@ o il comportamento del contenitore, qui va adeguato.
   cornice né puntatore
 - auto-close (verifica): indipendente dal contenuto, perché la pagina può
   cambiare. Dopo `web_app_ready` resta aperta almeno 4 s e finché finisce il
-  caricamento, al massimo 15 s; se non è mai pronta chiude dopo 25 s
+  caricamento, al massimo 15 s; se non è mai pronta chiude dopo 25 s, se la
+  richiesta fallisce subito. La pagina non si vede: è coperta da una
+  schermata "Verifica in corso…" uguale a quella di `TvMainActivity`, senza
+  animazioni nel passaggio. Coperta, non nascosta: per Android e per la
+  pagina resta visibile (un WebView invisibile può smettere di disegnare e la
+  pagina può accorgersene). Oggi la pagina di verifica rimanda a una pagina
+  pubblicitaria esterna
 - i link che la mini app chiede di aprire non vengono seguiti (sulla TV non
   c'è dove aprirli)
 - bridge "TeleStreamTvBridge": uno script a document start avvolge
@@ -145,13 +151,14 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - TheSportsDB risponde HTTP 403 a ogni richiesta dalla TV, quindi le squadre
   che ESPN non ha (sport diversi da calcio e NBA) restano con le iniziali.
   Causa non ancora trovata.
-- La verifica automatica completa (giorno nuovo, `/start`, verifica, sblocco)
-  e la ripartenza con `restart_bot` non sono ancora state provate dall'inizio
-  alla fine.
-- Della libreria ridotta, con la release, sulla Sharp sono provati avvio,
-  lista partite, riproduzione, impostazioni, logout, login con QR e uscita.
-  Non ancora: verifica col bot (`TvMainActivity`, mini app in auto-close) e
-  chiamata in arrivo.
+- La ripartenza con `restart_bot` (accesso della mini app scaduto) non è
+  ancora stata provata. La verifica completa sì (bot appena resettato:
+  `/start`, iscrizione ai canali, verifica, sblocco, partite), con la debug
+  sulla Sharp. Un canale che vuole l'approvazione dà `INVITE_REQUEST_SENT`:
+  la richiesta parte e il bot la accetta
+- Della libreria ridotta, sulla Sharp sono provati avvio, lista partite,
+  riproduzione, impostazioni, logout, login con QR, uscita (con la release)
+  e la verifica col bot (con la debug). Non ancora: chiamata in arrivo.
 
 ## Libreria ridotta (`TMessagesProj_AppTV/slim/`)
 Quello che la TV non usa della libreria lo togliamo dalla build senza
