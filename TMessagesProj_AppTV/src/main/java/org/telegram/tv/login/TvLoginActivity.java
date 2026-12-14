@@ -313,7 +313,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         handler.removeCallbacksAndMessages(null);
 
         TLRPC.TL_auth_authorization auth = (TLRPC.TL_auth_authorization) success.authorization;
-        Log.d(TAG, "onAuthSuccess: userId=" + auth.user.id + ", dcId=" + auth.user.id);
+        Log.d(TAG, "onAuthSuccess: userId=" + auth.user.id
+            + ", dcId=" + ConnectionsManager.getInstance(ACCOUNT).getCurrentDatacenterId());
 
         // Save user FIRST so the session survives process death.
         // Do NOT call clearConfig() here — it wipes SharedPreferences synchronously
@@ -397,7 +398,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
     private void showQr(byte[] token) {
         String b64 = Base64.encodeToString(token, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
         String url = "tg://login?token=" + b64;
-        Log.d(TAG, "QR URL: " + url);
+        // not the URL: its token lets whoever reads the log ask for this login
         Log.d(TAG, "token length=" + token.length + " bytes, base64 length=" + b64.length() + " chars");
         Bitmap bitmap = renderQrBitmap(url);
         if (bitmap != null) {

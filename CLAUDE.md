@@ -11,7 +11,8 @@ I testi della UI sono in italiano, scritti direttamente nel codice.
 - `TMessagesProj` — libreria Telegram (Java + nativo via CMake/NDK). Il
   codice è identico all'upstream tranne `messenger/BuildVars.java` (`APP_ID`
   e `APP_HASH` nostri): non modificarla per esigenze della TV, se si può fare
-  nell'app
+  nell'app. Della libreria la TV usa poco: il resto lo toglie la build, da
+  fuori (vedi "Libreria ridotta")
 - `TMessagesProj_Modules/` — moduli di terze parti della libreria: `webrtc`,
   `jlatexmath` e `media` (fork di media3, build inclusa)
 - `TMessagesProj_AppTV` — l'app TV, unico modulo applicativo
@@ -83,7 +84,8 @@ o il comportamento del contenitore, qui va adeguato.
   toglie `TvMatchesActivity` alla pressione di un tasto, se no il video
   resta in pausa
 - in debug `SharedConfig.debugWebView` abilita il debug remoto del WebView
-- non loggare mai initData: gli URL si loggano senza fragment (`stripFragment`)
+- non loggare mai initData: gli URL si loggano senza fragment (`stripFragment`).
+  Lo stesso per il token del login con QR (`TvLoginActivity`)
 
 ### Interfaccia delle partite (`assets/webapp/matches_tv.js`)
 La mini app è di terzi (cherrytelegram.app/telegram-app/app-free) e può
@@ -129,6 +131,51 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - La verifica automatica completa (giorno nuovo, `/start`, verifica, sblocco)
   e la ripartenza con `restart_bot` non sono ancora state provate dall'inizio
   alla fine.
+- Della libreria ridotta, con la release, sulla Sharp sono provati avvio,
+  lista partite, riproduzione, impostazioni, logout, login con QR e uscita.
+  Non ancora: verifica col bot (`TvMainActivity`, mini app in auto-close) e
+  chiamata in arrivo.
+
+## Libreria ridotta (`TMessagesProj_AppTV/slim/`)
+Quello che la TV non usa della libreria lo togliamo dalla build senza
+modificare `TMessagesProj`, così i merge da upstream non danno conflitti.
+- codice nativo: `slim/library.gradle`, applicato a `:TMessagesProj` dal
+  `build.gradle` principale, non costruisce `libtwidget.so` e passa a CMake
+  `CMAKE_PROJECT_INCLUDE=slim/native.cmake`. Quel file parte al primo
+  `project()` (quello di libyuv, all'inizio di `jni/CMakeLists.txt`) e, con
+  `cmake_language(DEFER)`, alla fine del file toglie da `tmessages` sorgenti e
+  librerie di questi gruppi: chiamate (WebRTC, tgcalls, tde2e), widget HTML,
+  dettatura, evidenziazione del codice, wallet, media (GIF e video con FFmpeg,
+  VPX, dav1d, messaggi vocali, sticker animati, intro, OCR del passaporto).
+  Il resto si compila come upstream
+- `slim/stubs.c`: versioni weak delle funzioni che `JNI_OnLoad` (`jni.c`)
+  chiama nei sorgenti tolti
+- un gruppo si rimette togliendolo da `TELESTREAM_SLIM_GROUPS`. Se dopo un
+  merge un sorgente o una libreria delle liste non c'è più, CMake si ferma e
+  dice quale
+- i metodi `native` dei gruppi tolti restano in Java: chiamarli dà
+  `UnsatisfiedLinkError`. Va bene finché la TV non apre quelle funzioni;
+  quelle che partono comunque (dettatura all'avvio, indirizzi del wallet nei
+  testi) upstream le protegge già con `try/catch`
+- manifest: i componenti della libreria che la TV non usa (chiamate, servizi
+  in background, widget, sincronizzazione account…) si tolgono con
+  `tools:node="remove"` e il nome completo. Con `.Nome` il manifest della TV
+  legge `org.telegram.messenger.tv.Nome` e non toglie niente. Togliere
+  `VoIPService` è necessario: senza il codice delle chiamate una chiamata in
+  arrivo farebbe crashare l'app, mentre un servizio non dichiarato Android
+  semplicemente non lo avvia
+- asset e librerie: in `TMessagesProj_AppTV/build.gradle`
+  `ignoreAssetsPattern` scarta gli asset delle funzioni tolte (widget,
+  grammatiche, OCR, modelli 3D, font LaTeX, modello di ML Kit) e `packaging`
+  la libreria nativa di ML Kit (`liblanguage_id_l2c_jni.so`). `emoji.pack`
+  resta: se manca, `EmojiPack` lancia un errore che `Emoji.loadEmoji` non
+  intercetta
+- Java: lo riduce R8 nella release, con le regole di upstream. Le schermate di
+  Telegram restano in parte, perché le classi centrali (`MessagesController`,
+  `MediaController`, `ConnectionsManager`) le richiamano: tagliarle vorrebbe
+  dire modificare la libreria
+- dimensioni: APK release 29 MB (installata sulla TV circa 31 MB), debug
+  circa 55 MB. Con la libreria intera la debug era 98 MB (143 MB installata)
 
 ## Aggiornamenti da upstream
 Il remote `upstream` punta a https://github.com/DrKLO/Telegram.git e serve
@@ -173,6 +220,9 @@ Il resto:
   (la libreria lo dichiara `implementation`, quindi l'app lo ridichiara)
 - dopo il merge, controllare che `webapp/` compili e che la mini app si apra
   ancora (vedi `BotWebViewContainer` sopra)
+- dopo il merge, la build dice se le liste di `slim/native.cmake` sono da
+  aggiornare. Controllare anche se il manifest della libreria ha componenti
+  nuovi da togliere (vedi "Libreria ridotta")
 
 ## Ambiente di sviluppo
 In locale su Mac mini (Apple Silicon M6, 12 core, 16 GB RAM, SSD 228 GB,
@@ -239,6 +289,10 @@ questo Mac (16 GB, con altre cose accese) la compilazione nativa può finire
 la memoria. In quel caso:
 
     ./gradlew :TMessagesProj_AppTV:assembleDebug --max-workers=4 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+La release passa da R8, che vuole più memoria:
+
+    ./gradlew :TMessagesProj_AppTV:assembleRelease --max-workers=2 -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g"
 
 Varianti: debug, release, nessun product flavor. APK in
 `TMessagesProj_AppTV/build/outputs/apk/<variante>/`. Entrambe firmano con

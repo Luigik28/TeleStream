@@ -26,6 +26,8 @@ project(':TMessagesProj') {
                 }
             }
         }
+        // TeleStream: only what the TV app uses of the library (TMessagesProj_AppTV/slim)
+        apply from: rootProject.file('TMessagesProj_AppTV/slim/library.gradle')
     }
 }
 

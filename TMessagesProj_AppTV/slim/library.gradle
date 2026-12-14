@@ -1,0 +1,12 @@
+// TeleStream: the TV app's cut of the library (TMessagesProj), applied to it from the root build.gradle so that
+// TMessagesProj/build.gradle stays as upstream has it. finalizeDsl runs after that file has set its own values.
+//
+// Native code: slim/native.cmake takes out of libtmessages what the TV app does not use, and the HTML widgets'
+// engine (libtwidget.so, loaded only by the widgets' isolated process) is not built.
+androidComponents {
+    finalizeDsl { ext ->
+        def cmake = ext.defaultConfig.externalNativeBuild.cmake
+        cmake.arguments.add("-DCMAKE_PROJECT_INCLUDE=${rootProject.file('TMessagesProj_AppTV/slim/native.cmake')}")
+        cmake.targets.remove('twidget')
+    }
+}

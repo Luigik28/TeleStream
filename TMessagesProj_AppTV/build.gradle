@@ -47,6 +47,13 @@ android {
     androidResources {
         noCompress += "pack"
         localeFilters += ["zz"]
+        // TeleStream: the library's assets for what the TV app does not have (by name; the first
+        // part is AGP's default): HTML widgets' scripts, code highlighting's grammars, passport
+        // scanning's model, the 3D Stars and Premium models, LaTeX fonts (jlatexmath), and ML Kit's
+        // model for the "Translate" button's language detection (its library: packaging below)
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:" +
+                "!<dir>WidgetSandbox:!grammars.dat:!secureid_ocr_nn.dat:!<dir>models:!<dir>scilab:" +
+                "!tflite_langid.tflite.jpg"
     }
 
     signingConfigs {
@@ -67,6 +74,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // TeleStream: ML Kit's language identification (the "Translate" button in chats)
+            excludes += ["**/liblanguage_id_l2c_jni.so"]
         }
     }
 

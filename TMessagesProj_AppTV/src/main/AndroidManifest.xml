@@ -177,53 +177,61 @@
         <meta-data android:name="android.max_aspect" tools:node="remove" />
         <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME" tools:node="remove" />
 
+        <!-- Full class names: a name starting with "." would be read in this app's namespace
+             (org.telegram.messenger.tv), not the library's, and remove nothing. -->
         <!-- Strip background daemons/services inherited from TMessagesProj that this TV app
              has no UI path to trigger: push keep-alive, boot auto-start, account/contacts
              sync, notification-action receivers, home-screen widgets (not a thing on Android
              TV), and whole features absent from the TV UI (calls, background music, live
              location sharing, story upload/import, video-send re-encoding). Verified none of
              these classes are referenced from org.telegram.tv.* code. -->
-        <receiver android:name=".AppStartReceiver" tools:node="remove" />
-        <receiver android:name=".RefererReceiver" tools:node="remove" />
-        <receiver android:name=".WearReplyReceiver" tools:node="remove" />
-        <service android:name=".WearAuthListenerService" tools:node="remove" />
-        <receiver android:name=".CallReceiver" tools:node="remove" />
-        <receiver android:name=".SmsReceiver" tools:node="remove" />
-        <service android:name=".KeepAliveJob" tools:node="remove" />
-        <service android:name=".NotificationsService" tools:node="remove" />
-        <service android:name=".NotificationRepeat" tools:node="remove" />
-        <service android:name=".AuthenticatorService" tools:node="remove" />
-        <service android:name=".ContactsSyncAdapterService" tools:node="remove" />
-        <service android:name=".FilesMigrationService" tools:node="remove" />
-        <receiver android:name=".ChatsWidgetProvider" tools:node="remove" />
-        <service android:name=".ChatsWidgetService" tools:node="remove" />
-        <receiver android:name=".ContactsWidgetProvider" tools:node="remove" />
-        <service android:name=".ContactsWidgetService" tools:node="remove" />
-        <receiver android:name=".AutoMessageHeardReceiver" tools:node="remove" />
-        <receiver android:name=".CopyCodeReceiver" tools:node="remove" />
-        <receiver android:name=".NotificationsDisabledReceiver" tools:node="remove" />
-        <receiver android:name=".StopLiveLocationReceiver" tools:node="remove" />
-        <receiver android:name=".PopupReplyReceiver" tools:node="remove" />
-        <receiver android:name=".NotificationCallbackReceiver" tools:node="remove" />
-        <receiver android:name=".ShareBroadcastReceiver" tools:node="remove" />
-        <receiver android:name=".CustomTabsCopyReceiver" tools:node="remove" />
-        <receiver android:name=".NotificationDismissReceiver" tools:node="remove" />
-        <receiver android:name=".ShortcutResultReceiver" tools:node="remove" />
-        <provider android:name=".NotificationImageProvider" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.AppStartReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.RefererReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.WearReplyReceiver" tools:node="remove" />
+        <service android:name="org.telegram.messenger.WearAuthListenerService" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.CallReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.SmsReceiver" tools:node="remove" />
+        <service android:name="org.telegram.messenger.KeepAliveJob" tools:node="remove" />
+        <service android:name="org.telegram.messenger.NotificationsService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.NotificationRepeat" tools:node="remove" />
+        <service android:name="org.telegram.messenger.AuthenticatorService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.ContactsSyncAdapterService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.FilesMigrationService" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.ChatsWidgetProvider" tools:node="remove" />
+        <service android:name="org.telegram.messenger.ChatsWidgetService" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.ContactsWidgetProvider" tools:node="remove" />
+        <service android:name="org.telegram.messenger.ContactsWidgetService" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.AutoMessageHeardReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.CopyCodeReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.NotificationsDisabledReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.StopLiveLocationReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.PopupReplyReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.NotificationCallbackReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.ShareBroadcastReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.CustomTabsCopyReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.NotificationDismissReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.ShortcutResultReceiver" tools:node="remove" />
+        <provider android:name="org.telegram.messenger.NotificationImageProvider" tools:node="remove" />
 
-        <service android:name=".BringAppForegroundService" tools:node="remove" />
-        <service android:name=".LocationSharingService" tools:node="remove" />
-        <service android:name=".voip.VoIPService" tools:node="remove" />
-        <service android:name=".MusicPlayerService" tools:node="remove" />
-        <service android:name=".MusicBrowserService" tools:node="remove" />
-        <service android:name=".voip.TelegramConnectionService" tools:node="remove" />
-        <receiver android:name=".MusicPlayerReceiver" tools:node="remove" />
-        <receiver android:name=".voip.VoIPMediaButtonReceiver" tools:node="remove" />
-        <receiver android:name=".voip.VoIPActionsReceiver" tools:node="remove" />
-        <provider android:name=".voip.CallNotificationSoundProvider" tools:node="remove" />
+        <service android:name="org.telegram.messenger.BringAppForegroundService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.LocationSharingService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.voip.VoIPService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.MusicPlayerService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.MusicBrowserService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.voip.TelegramConnectionService" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.MusicPlayerReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.voip.VoIPMediaButtonReceiver" tools:node="remove" />
+        <receiver android:name="org.telegram.messenger.voip.VoIPActionsReceiver" tools:node="remove" />
+        <provider android:name="org.telegram.messenger.voip.CallNotificationSoundProvider" tools:node="remove" />
         <service android:name="org.telegram.ui.Stories.recorder.StoryUploadingService" tools:node="remove" />
-        <service android:name=".ImportingService" tools:node="remove" />
-        <service android:name=".VideoEncodingService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.ImportingService" tools:node="remove" />
+        <service android:name="org.telegram.messenger.VideoEncodingService" tools:node="remove" />
+
+        <!-- HTML widgets in messages: the engine's isolated process (its library, libtwidget.so,
+             is not built for the TV: slim/library.gradle) and its debug screen. -->
+        <service android:name="org.telegram.utils.twidget.WidgetEngineService" tools:node="remove" />
+        <service android:name="org.telegram.utils.twidget.WidgetEngineService$Forked" tools:node="remove" />
+        <activity android:name="org.telegram.ui.WidgetConformanceActivity" tools:node="remove" />
 
     </application>
 
