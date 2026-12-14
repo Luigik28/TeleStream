@@ -5,9 +5,10 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
-import android.widget.TextView;
 
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.tv.R;
@@ -25,7 +26,17 @@ public class TvLaunchActivity extends Activity {
 
         ImageView planeView = findViewById(R.id.splash_plane);
         ImageView tvView    = findViewById(R.id.splash_tv);
-        TextView  titleView = findViewById(R.id.splash_title);
+        View      titleView = findViewById(R.id.splash_title); // name and subtitle
+
+        if (animationsOff()) {
+            // With the animations off (developer options) the plane lands at once, but what comes
+            // next stays on its first frame: only the plane would be seen. Show the end directly.
+            planeView.setAlpha(0f);
+            tvView.setAlpha(1f);
+            titleView.setAlpha(1f);
+            handler.postDelayed(this::redirect, 900);
+            return;
+        }
 
         // Wait for layout so display metrics are valid, then start the animation.
         planeView.post(() -> {
@@ -58,6 +69,10 @@ public class TvLaunchActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
+    }
+
+    private boolean animationsOff() {
+        return Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
     }
 
     private void redirect() {

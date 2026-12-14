@@ -1,40 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Splash (TvLaunchActivity): the paper plane flies in and becomes the icon, then the name
+     appears. Colors of the matches screen. Icon and text are one block centred on the screen
+     (gravity center moves a view by its whole margin): icon 160dp, 28dp, text about 93dp. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0D1B2A">
+    android:background="@drawable/splash_background">
 
-    <!-- TeleStream TV icon: fades in after the plane arrives -->
+    <!-- TeleStream icon: fades in after the plane arrives -->
     <ImageView
         android:id="@+id/splash_tv"
         android:layout_width="160dp"
         android:layout_height="160dp"
         android:layout_gravity="center"
+        android:layout_marginBottom="60dp"
         android:src="@drawable/ic_telestream"
         android:scaleType="fitCenter"
         android:alpha="0" />
 
-    <!-- Paper plane: starts off-screen left, flies to center in code -->
+    <!-- Paper plane: starts off-screen left and flies to the plane of the icon, in code. Same size
+         and place as that plane (60dp wide, 4.5dp above the centre of the icon). -->
     <ImageView
         android:id="@+id/splash_plane"
-        android:layout_width="80dp"
-        android:layout_height="80dp"
+        android:layout_width="68dp"
+        android:layout_height="68dp"
         android:layout_gravity="center"
+        android:layout_marginBottom="65dp"
         android:src="@drawable/ic_plane"
         android:scaleType="fitCenter" />
 
-    <!-- App name: fades in at the bottom -->
-    <TextView
+    <!-- Name and "powered by" with the Cherry Sports logo, as on the TV banner: fade in under the icon -->
+    <LinearLayout
         android:id="@+id/splash_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal|bottom"
-        android:layout_marginBottom="100dp"
-        android:text="TeleStream"
-        android:textColor="#FFFFFF"
-        android:textSize="40sp"
-        android:fontFamily="sans-serif-light"
-        android:letterSpacing="0.08"
-        android:alpha="0" />
+        android:layout_gravity="center"
+        android:layout_marginTop="94dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:alpha="0">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="TeleStream"
+            android:textColor="#FFFFFF"
+            android:textSize="40sp"
+            android:fontFamily="sans-serif-black"
+            android:letterSpacing="0.01" />
+
+        <!-- The Cherry Sports logo is taken from a frame of the stream (where it is shown at the top right) -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:text="powered by"
+                android:textColor="#9AA6BD"
+                android:textSize="16sp"
+                android:fontFamily="sans-serif-medium" />
+
+            <ImageView
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="Cherry Sports"
+                android:src="@drawable/cherry_sports_logo" />
+
+        </LinearLayout>
+
+    </LinearLayout>
 
 </FrameLayout>

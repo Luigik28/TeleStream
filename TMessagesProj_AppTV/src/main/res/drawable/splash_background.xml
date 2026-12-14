@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The background of the matches screen (".bg" in assets/webapp/matches_tv.js): a red glow at
+     the top right and a blue one at the bottom left, on #080B13. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#080B13" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.88"
+                android:centerY="-0.12"
+                android:gradientRadius="100%"
+                android:startColor="#47E53950"
+                android:endColor="#00E53950" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="-0.1"
+                android:centerY="1.1"
+                android:gradientRadius="78%"
+                android:startColor="#29406EFF"
+                android:endColor="#00406EFF" />
+        </shape>
+    </item>
+</layer-list>

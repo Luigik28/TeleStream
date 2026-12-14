@@ -38,6 +38,16 @@ fa al posto suo quello che farebbe l'utente.
    - `TvLoginActivity` non chiede mai il token del QR se l'account è attivo:
      da una sessione autorizzata Telegram risponde `AUTH_RESTART` e chiude la
      sessione (`AUTH_KEY_UNREGISTERED`), e la TV va riconnessa col telefono
+   - splash, icona (`drawable/ic_telestream.xml`, con le sfumature in
+     `drawable-v24/`: i gradienti nei vector vogliono l'API 24) e banner
+     (`drawable-xhdpi/tv_banner.png`, 640x360) hanno i colori delle partite:
+     sfondo `#080B13` con l'alone rosso in alto a destra e quello blu in basso
+     a sinistra, accento `#FF4D67`. L'aeroplanino della splash vola fin sopra
+     quello dell'icona (stessa misura e posizione); con le animazioni
+     disattivate (opzioni sviluppatore) si vede subito l'ultimo fotogramma
+   - sotto il nome, nella splash e nel banner, "powered by" con il logo di
+     Cherry Sports (`drawable-nodpi/cherry_sports_logo.png`, 247x112):
+     ritagliato da un fotogramma della diretta, dove compare in alto a destra
 2. **Connessione al bot** — `TvMainActivity` con `bot/BotSession`:
    - risolve il bot e legge l'ultimo messaggio: se è il messaggio degli
      eventi di oggi apre subito le partite, altrimenti manda `/start`
@@ -295,8 +305,8 @@ Dalla 13.x upstream non usa più le stringhe come risorse Android: il plugin
 - le schermate sono quasi tutte costruite in codice; layout XML solo per
   splash e login
 - tema `TvTheme` (parent `Theme.Leanback`, l'unico uso di leanback);
-  `TvTheme.Matches` (sfondo `#080B13`) per bot e partite, così il passaggio
-  tra le due non lampeggia
+  `TvTheme.Matches` (sfondo `#080B13`) per splash, bot e partite, così il
+  passaggio dall'una all'altra non lampeggia
 
 ### Primo setup
 I submodule vanno inizializzati prima di aprire il progetto: senza, il sync
@@ -364,6 +374,14 @@ anche nel selettore dei dispositivi di Android Studio.
 - schermate: `adb exec-out screencap -p > file.png`. Sulla Sharp questo dà un
   file non valido (il sistema scrive una riga di testo prima del PNG): lì
   `adb shell screencap -p /sdcard/shot.png`, poi `adb pull` e `adb shell rm`
+- sulla Sharp `screencap` impiega circa 5 s e rallenta l'app, e
+  `screenrecord` perde fotogrammi: per un'animazione non sono affidabili.
+  Lì le animazioni sono disattivate (`settings get global
+  animator_duration_scale` dà 0)
+- senza tasti né video, dopo circa 2 minuti la TV va nel salvaschermo
+  (`dumpsys power`: `mWakefulness=Dreaming`) e le schermate mostrano quello:
+  `adb shell input keyevent KEYCODE_WAKEUP`. Anche `install -r` ferma il
+  video
 - stack delle activity: `adb shell dumpsys activity activities`; su
   Android 12 si legge dalle righe `Hist #`, su Android 14 da
   `topResumedActivity`
