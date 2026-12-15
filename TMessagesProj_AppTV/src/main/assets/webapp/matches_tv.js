@@ -17,6 +17,11 @@
  *
  * The app sends the remote's keys to window.__tvKey(name, repeat), which returns true when
  * the key was used. Messages to the app go through the TeleStreamTvBridge listener.
+ *
+ * On a phone the app sets window.__tsTouch before this script: the same screens are touched
+ * instead (the list scrolls, pulled down from the top it refreshes, a tap plays, a tap on the
+ * video shows its controls), and they fit a narrow screen. BACK still comes from the app, through
+ * __tvKey.
  */
 (function () {
   'use strict';
@@ -224,6 +229,7 @@
   var lastEventsAt = 0;
   var streamInfo = null;   // { at, unavailable }
   var userPaused = false;
+  var touch = !!window.__tsTouch; // a phone: touched, not driven by the remote
 
   function storageGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
   function storageSet(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
@@ -238,6 +244,7 @@
       refreshing = false;
       toast(live.length ? 'Lista aggiornata · ' + live.length + ' in diretta' : 'Lista aggiornata');
     }
+    endPull();
     if (state === 'boot') setState('list');
     else if (state === 'list') renderList();
     else if (state === 'player') renderStrip();
@@ -878,38 +885,86 @@
     '  background:rgba(20,26,40,.94);border:1px solid rgba(255,255,255,.12);font-size:16px;font-weight:600;opacity:0;',
     '  transition:opacity .2s,transform .2s;max-width:80%;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.toast.on{opacity:1;transform:translate(-50%,0)}',
-    '.toast.low{top:auto;bottom:66px}'
+    '.toast.low{top:auto;bottom:66px}',
+    '.touch-only{display:none}',
+
+    /* touch (a phone): native scrolling, taps, a narrow screen */
+    '.touch{cursor:auto;-webkit-tap-highlight-color:transparent}',
+    '.touch .touch-only{display:flex}',
+    '.touch .player{pointer-events:auto}',
+    // hidden (opacity 0) the strip, the banner and the toast would still take the taps: the strip
+    // covers the lower half of the video, its buttons included
+    '.touch .strip:not(.on),.touch .banner:not(.on),.touch .toast{pointer-events:none}',
+    '.touch .center{padding:0 24px}',
+    '.touch .big{font-size:26px}',
+    '.touch header{padding:14px 16px 8px;gap:8px}',
+    '.touch header>div:first-child{flex:1;min-width:0}',
+    '.touch .spacer,.touch header .clock,.touch .hints,.touch .num{display:none}',
+    '.touch .brand{font-size:24px}',
+    '.touch .summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.touch .chips{overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none}',
+    '.touch .chips::-webkit-scrollbar,.touch .row::-webkit-scrollbar{display:none}',
+    '.touch .chip{flex:none}',
+    '.touch .scroller{overflow-y:auto;overscroll-behavior:contain}',
+    '.touch .content{padding:4px 16px 28px;transform:none!important;transition:none}',
+    '.touch .grid{grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}',
+    '.touch .card .play{opacity:1;transform:none}',
+    '.touch .card:active{border-color:#ff4d67;transform:scale(.985)}',
+    '.touch .btn:active,.touch .chip:active{background:#fff;color:#0a0e18}',
+    '.touch .toast.low{bottom:24px}',
+    /* pull to refresh: the circle comes down from the top of the list, as on Android */
+    '.ptr{position:absolute;left:50%;top:0;width:42px;height:42px;margin-left:-21px;border-radius:50%;z-index:5;',
+    '  background:#1a2236;border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 18px rgba(0,0,0,.55);color:#ff4d67;',
+    '  align-items:center;justify-content:center;opacity:0;transform:translateY(-50px);pointer-events:none}',
+    '.ptr svg{width:22px;height:22px}',
+    '.ptr.back{transition:transform .2s ease,opacity .2s ease}',
+    '.ptr.busy svg{animation:spin .8s linear infinite}',
+    '.touch .start-cancel{margin-top:18px}',
+    '.touch .banner{padding:50px 20px 16px;gap:14px}',
+    '.touch .banner .title{font-size:22px}',
+    '.touch .banner .title .logo{width:28px;height:28px}',
+    '.touch .hintrow{gap:10px;margin-top:10px;flex-wrap:wrap}',
+    '.touch .strip{padding:40px 16px 16px}',
+    '.touch .row{overflow-x:auto;transform:none!important;scrollbar-width:none;padding:4px}',
+    '.touch .row .card{width:230px}',
+    '@media (max-width:599px){.touch .btn .lbl{display:none}.touch header .btn{padding:10px 12px}.touch header .btn svg{width:20px;height:20px}}'
   ].join('\n');
 
   var ICON_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>';
   var ICON_SETTINGS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
   var ICON_POINTER = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 7.5-6.2 1.6L16 19l-2.6 1.3-3.2-6.9L5 18z"/></svg>';
   var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+  var ICON_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+  var ICON_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
 
   function build() {
     if (host) return;
     host = document.createElement('tv-ui');
-    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:block;pointer-events:none';
+    // on a TV the page never sees a touch; on a phone this interface takes them
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:block;pointer-events:' + (touch ? 'auto' : 'none');
     var shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = '<style>' + CSS + '</style>'
-      + '<div class="root">'
+      + '<div class="root' + (touch ? ' touch' : '') + '">'
       + '  <div class="screen bg center" data-screen="boot"><div class="spinner"></div><div class="sub" data-boot-text>Caricamento partite…</div></div>'
       + '  <div class="screen bg list" data-screen="list">'
       + '    <header>'
       + '      <div><div class="brand"><span class="dot"></span>Partite</div><div class="summary" data-summary></div></div>'
       + '      <div class="spacer"></div>'
-      + '      <div class="btn" data-f data-action="refresh" data-refresh>' + ICON_REFRESH + 'Aggiorna</div>'
-      + '      <div class="btn" data-f data-action="pointer">' + ICON_POINTER + 'Pagina originale</div>'
+      + '      <div class="btn" data-f data-action="refresh" data-refresh>' + ICON_REFRESH + '<span class="lbl">Aggiorna</span></div>'
+      + '      <div class="btn" data-f data-action="pointer">' + ICON_POINTER + '<span class="lbl">Pagina originale</span></div>'
       + '      <div class="btn icon" data-f data-action="settings" title="Impostazioni">' + ICON_SETTINGS + '</div>'
       + '      <div class="clock" data-clock></div>'
       + '    </header>'
       + '    <div class="chips" data-chips></div>'
-      + '    <div class="scroller"><div class="content" data-content></div></div>'
+      + '    <div class="scroller" data-scroller><div class="content" data-content></div></div>'
+      + '    <div class="ptr touch-only" data-ptr>' + ICON_REFRESH + '</div>'
       + '    <div class="hints"><span><span class="key">OK</span>Guarda</span><span><span class="key">1-9</span>Partita diretta</span>'
       + '      <span><span class="key">▲▼◀▶</span>Muoviti</span><span><span class="key">BACK</span>Esci</span></div>'
       + '  </div>'
       + '  <div class="screen bg center" data-screen="starting"><div class="spinner"></div><div class="big" data-start-title></div>'
-      + '    <div class="sub" data-start-sub></div></div>'
+      + '    <div class="sub" data-start-sub></div>'
+      + '    <div class="btn touch-only start-cancel" data-action="cancel">Annulla</div></div>'
       + '  <div class="screen bg center" data-screen="error"><div class="err-icon">🔒</div><div class="big" data-err-title></div>'
       + '    <div class="sub" data-err-text></div><div class="sub err-next" data-err-next></div></div>'
       + '  <div class="screen player" data-screen="player">'
@@ -921,10 +976,16 @@
       + '</div>';
     ui = shadow;
     ['boot-text', 'summary', 'chips', 'content', 'clock', 'start-title', 'start-sub', 'err-title', 'err-text', 'err-next',
-      'paused', 'banner', 'strip', 'row', 'toast', 'refresh'].forEach(function (k) {
+      'paused', 'banner', 'strip', 'row', 'toast', 'refresh', 'scroller', 'ptr'].forEach(function (k) {
       els[k] = shadow.querySelector('[data-' + k + ']');
     });
     document.documentElement.appendChild(host);
+    if (touch) {
+      shadow.querySelector('.root').addEventListener('click', onTap);
+      // the strip stays open while it's being scrolled
+      els.row.addEventListener('scroll', function () { if (stripOpen) bumpStrip(); }, { passive: true });
+      setUpPull();
+    }
     tickClock();
     setInterval(tickClock, 10000);
     setInterval(function () { if (state === 'list') renderList(); }, 60000);
@@ -945,6 +1006,8 @@
 
   function setState(s) {
     state = s;
+    post('tv_state', { state: s, mode: mode });
+    if (s !== 'list') endPull();
     if (!ui) return;
     ui.querySelectorAll('[data-screen]').forEach(function (el) {
       el.classList.toggle('on', el.getAttribute('data-screen') === s);
@@ -968,6 +1031,7 @@
     var what = errorInfo && errorInfo.restartBot ? 'Nuova verifica' : 'Riapri le partite';
     els['err-next'].innerHTML = errorInfo && errorInfo.auto
       ? '<div class="spinner small"></div>' + (errorInfo.restartBot ? 'Nuova verifica in corso…' : 'Riapertura in corso…')
+      : touch ? '<div class="btn" data-action="reopen">' + what + '</div>'
       : '<span class="key">OK</span>' + what + '<span class="sep"></span><span class="key">BACK</span>Esci';
   }
 
@@ -1048,7 +1112,8 @@
     var html = '<h2>In diretta <span class="count">' + live.length + '</span></h2>';
     html += live.length
       ? '<div class="grid">' + live.map(function (e) { return cardHtml(e, liveList.indexOf(e) + 1); }).join('') + '</div>'
-      : '<div class="empty">Nessuna partita in diretta in questo momento.<br>Premi <b>Aggiorna</b> per ricontrollare.</div>';
+      : '<div class="empty">Nessuna partita in diretta in questo momento.<br>'
+        + (touch ? 'Tira giù la lista o tocca' : 'Premi') + ' <b>Aggiorna</b> per ricontrollare.</div>';
     if (later.length) {
       html += '<h2>Più tardi <span class="count">' + later.length + '</span></h2>'
         + '<div class="grid">' + later.map(function (e) { return cardHtml(e, 0); }).join('') + '</div>';
@@ -1081,6 +1146,7 @@
 
   function setFocus(el, instant) {
     if (!el) return;
+    if (touch) { focused = el; return; } // touched: no focus to show, and the list scrolls by itself
     if (focused && focused !== el) focused.classList.remove('focus');
     focused = el;
     el.classList.add('focus');
@@ -1223,13 +1289,74 @@
     if (refreshing) return;
     refreshing = true;
     if (els.refresh) els.refresh.classList.add('busy');
-    if (!pageRefresh()) { refreshing = false; toast('Impossibile aggiornare: riapri le partite'); }
+    if (!pageRefresh()) { refreshing = false; endPull(); toast('Impossibile aggiornare: riapri le partite'); }
     setTimeout(function () {
       if (!refreshing) return;
       refreshing = false;
       if (els.refresh) els.refresh.classList.remove('busy');
+      endPull();
       toast('Il server non risponde, riprova');
     }, 15000);
+  }
+
+  // ─── Pull to refresh (a phone) ───────────────────────────────────────────────
+
+  var PULL_MAX = 110, PULL_GO = 70; // px of the circle's way down: the most, and enough to refresh
+  var pull = null;                   // { y0, d } while a finger pulls the list down from its top
+  var pullBusy = false;              // the circle stays and spins until the refresh ends
+
+  function setUpPull() {
+    var sc = els.scroller;
+    sc.addEventListener('touchstart', function (e) {
+      pull = null;
+      if (state !== 'list' || refreshing || sc.scrollTop > 0 || e.touches.length !== 1) return;
+      pull = { y0: e.touches[0].clientY, d: 0 };
+    }, { passive: true });
+    sc.addEventListener('touchmove', function (e) {
+      if (!pull) return;
+      var dy = e.touches[0].clientY - pull.y0;
+      if (!pull.d) {
+        // upwards, or the browser already scrolls: a scroll, not a pull
+        if (dy < 0 || sc.scrollTop > 0 || !e.cancelable) { pull = null; return; }
+        if (dy === 0) return;
+      }
+      e.preventDefault(); // no native overscroll while pulling
+      pull.d = Math.max(0.1, Math.min(PULL_MAX, dy * 0.55));
+      showPull(pull.d, false);
+    }, { passive: false });
+    var end = function () {
+      if (!pull) return;
+      var go = pull.d >= PULL_GO;
+      pull = null;
+      if (go && !refreshing) {
+        pullBusy = true;
+        showPull(PULL_GO, true);
+        refresh();
+      } else {
+        showPull(0, true);
+      }
+    };
+    sc.addEventListener('touchend', end);
+    sc.addEventListener('touchcancel', end);
+  }
+
+  function showPull(d, animate) {
+    var ptr = els.ptr;
+    if (!ptr) return;
+    ptr.style.top = els.scroller.offsetTop + 'px';
+    ptr.classList.toggle('back', !!animate);
+    ptr.classList.toggle('busy', pullBusy);
+    ptr.style.transform = 'translateY(' + (d - 50) + 'px)';
+    ptr.style.opacity = d > 0 ? String(Math.min(1, d / PULL_GO)) : '0';
+    // the arrow turns with the pull; while refreshing the spin animation takes over
+    ptr.firstChild.style.transform = 'rotate(' + Math.round(d * 3) + 'deg)';
+  }
+
+  // The refresh ended, failed or was left: the circle goes back up.
+  function endPull() {
+    if (!pullBusy) return;
+    pullBusy = false;
+    showPull(0, true);
   }
 
   // ─── Player overlay ──────────────────────────────────────────────────────────
@@ -1260,6 +1387,9 @@
         : '<span>' + esc(ev.title) + '</span>') + logo2 + '</div>'
       + '<div class="hintrow">'
       + (opts.zap ? '<span>Passo a questa partita…</span>'
+        : touch ? '<div class="btn" data-action="pause">' + (userPaused ? ICON_PLAY + 'Riprendi' : ICON_PAUSE + 'Pausa') + '</div>'
+          + (liveList.length > 1 ? '<div class="btn" data-action="strip">' + ICON_LIST + 'Cambia partita</div>' : '')
+          + '<div class="btn" data-action="exit">' + ICON_BACK + 'Tutte le partite</div>'
         : '<span><span class="key">▲▼</span>Cambia partita</span><span><span class="key">OK</span>Elenco</span>'
           + '<span><span class="key">⏯</span>Pausa</span><span><span class="key">BACK</span>Tutte le partite</span>')
       + '</div></div>' + side;
@@ -1310,6 +1440,7 @@
       if (keep ? k === keep : (ev && current && ev.title === current.title)) target = cards[i];
     }
     setFocus(target || cards[0], true);
+    if (touch && (target || cards[0])) els.row.scrollLeft = Math.max(0, (target || cards[0]).offsetLeft - 16);
   }
 
   function scrollStrip(instant) {
@@ -1376,7 +1507,8 @@
     if (host) host.style.display = m === 'tv' ? 'block' : 'none';
     setState(state);
     post('tv_mode', { mode: m });
-    if (m === 'pointer') toast('Pagina originale: BACK per tornare alle partite');
+    if (m === 'pointer') toast(touch ? 'Pagina originale: vai indietro per tornare alle partite'
+      : 'Pagina originale: BACK per tornare alle partite');
   }
 
   function guessCurrent() {
@@ -1388,6 +1520,32 @@
   }
 
   window.__tvSetMode = function (m) { setMode(m === 'pointer' ? 'pointer' : 'tv'); return true; };
+
+  // ─── Taps (a phone) ──────────────────────────────────────────────────────────
+
+  function onTap(e) {
+    var t = e.target;
+    var el = t && t.closest ? t.closest('[data-action],[data-f]') : null;
+    var action = el ? el.getAttribute('data-action') : null;
+    if (state === 'player') {
+      if (action === 'pause') { togglePause(); showBanner(5000); return; }
+      if (action === 'strip') { openStrip(); return; }
+      if (action === 'exit') { exitPlayer(); return; }
+      if (el && el.closest('.row')) { // a match of the strip
+        var ev = eventByKey(el.getAttribute('data-key'));
+        hideStrip();
+        if (ev && (!current || ev.title !== current.title)) play(ev); else showBanner(4000);
+        return;
+      }
+      if (t.closest && t.closest('.strip')) { bumpStrip(); return; }
+      // on the video: shows the controls, or hides them
+      if (stripOpen || els.banner.classList.contains('on')) { hideStrip(); hideBanner(); } else showBanner(5000);
+      return;
+    }
+    if (action === 'reopen') { reopen(); return; }
+    if (action === 'cancel') { exitPlayer(); return; }
+    if (el && state === 'list') activate(el);
+  }
 
   // ─── Keys ────────────────────────────────────────────────────────────────────
 
@@ -1473,7 +1631,8 @@
       if (state === 'boot' && !events) {
         log('no events after 20 s: falling back to the pointer');
         setMode('pointer');
-        toast('Vista TV non disponibile: uso il puntatore sulla pagina');
+        toast(touch ? 'Vista delle partite non disponibile: ecco la pagina originale'
+          : 'Vista TV non disponibile: uso il puntatore sulla pagina');
       }
     }, 20000);
     setTimeout(function () {

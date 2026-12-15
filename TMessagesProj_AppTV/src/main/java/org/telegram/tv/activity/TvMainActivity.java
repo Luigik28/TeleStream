@@ -3,6 +3,7 @@ package org.telegram.tv.activity;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -14,6 +15,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,6 +27,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tv.bot.BotSession;
 import org.telegram.tv.bot.MessageParser;
+import org.telegram.tv.ui.Device;
 import org.telegram.tv.webapp.TvMatchesActivity;
 import org.telegram.tv.webapp.TvWebAppActivity;
 
@@ -157,7 +160,22 @@ public class TvMainActivity extends Activity
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.addView(column, new FrameLayout.LayoutParams(dp(560), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        boolean tv = Device.isTv(this);
+        if (tv) {
+            root.addView(column, new FrameLayout.LayoutParams(dp(560), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        } else {
+            // A phone: the whole width, and the bot's message with its buttons may need scrolling
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            FrameLayout page = new FrameLayout(this);
+            page.setPadding(dp(24), dp(24), dp(24), dp(24));
+            page.addView(column, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            scroll.addView(page, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+            root.addView(scroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
 
         spinner = new ProgressBar(this);
         spinner.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
@@ -211,6 +229,7 @@ public class TvMainActivity extends Activity
         column.addView(botPanel, panelLp);
 
         setContentView(root);
+        Device.setUpScreen(this, true);
         showProgress("Connessione…", null);
     }
 
@@ -508,8 +527,21 @@ public class TvMainActivity extends Activity
                 pressCallback(msg, action);
                 break;
             default:
-                toast("Link non apribile sulla TV:\n" + action.url);
+                openUrl(action.url);
         }
+    }
+
+    /** A link of the bot: in the browser on a phone; a TV has nowhere to open it. */
+    private void openUrl(String url) {
+        if (!Device.isTv(this) && url != null) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                return;
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "can't open the link", e);
+            }
+        }
+        toast("Link non apribile su " + Device.thisDevice(this) + ":\n" + url);
     }
 
     private void pressCallback(MessageObject msg, MessageParser.BotAction action) {

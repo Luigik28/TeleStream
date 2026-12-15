@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.telegram.messenger.tv.R;
+import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.TvStyle;
 
 /**
@@ -35,23 +36,28 @@ public class ConfirmDialog extends Dialog {
         FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(TvStyle.SCRIM);
 
+        boolean tv = Device.isTv(ctx);
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(44), dp(40), dp(44), dp(40));
+        if (tv) card.setPadding(dp(44), dp(40), dp(44), dp(40)); else card.setPadding(dp(24), dp(28), dp(24), dp(24));
         card.setBackground(TvStyle.rounded(TvStyle.CARD, dp(24), dp(1), TvStyle.CARD_BORDER));
-        root.addView(card, new FrameLayout.LayoutParams(dp(620), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        // On a phone: the screen's width, and the two buttons share it
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+            tv ? dp(620) : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        if (!tv) cardLp.leftMargin = cardLp.rightMargin = dp(16);
+        root.addView(card, cardLp);
 
         TextView titleView = new TextView(ctx);
         titleView.setText(title);
         titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(26f);
+        titleView.setTextSize(tv ? 26f : 22f);
         titleView.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         card.addView(titleView);
 
         TextView messageView = new TextView(ctx);
         messageView.setText(message);
         messageView.setTextColor(TvStyle.TEXT_2);
-        messageView.setTextSize(17f);
+        messageView.setTextSize(tv ? 17f : 15f);
         messageView.setLineSpacing(0, 1.2f);
         LinearLayout.LayoutParams messageLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -61,21 +67,23 @@ public class ConfirmDialog extends Dialog {
         LinearLayout buttons = new LinearLayout(ctx);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonsLp.topMargin = dp(32);
+            tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsLp.topMargin = dp(tv ? 32 : 24);
         card.addView(buttons, buttonsLp);
 
         Button cancel = TvStyle.pill(ctx, "Annulla", 0, false);
         cancel.setOnClickListener(v -> dismiss());
-        buttons.addView(cancel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+        buttons.addView(cancel, tv ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52))
+            : new LinearLayout.LayoutParams(0, dp(52), 1f));
 
         Button confirm = TvStyle.pill(ctx, confirmText, R.drawable.ic_logout, true);
         confirm.setOnClickListener(v -> {
             dismiss();
             onConfirm.run();
         });
-        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
-        confirmLp.leftMargin = dp(16);
+        LinearLayout.LayoutParams confirmLp = tv ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52))
+            : new LinearLayout.LayoutParams(0, dp(52), 1f);
+        confirmLp.leftMargin = dp(tv ? 16 : 12);
         buttons.addView(confirm, confirmLp);
 
         setContentView(root);

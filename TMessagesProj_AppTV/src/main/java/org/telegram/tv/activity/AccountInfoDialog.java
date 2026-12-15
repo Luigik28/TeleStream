@@ -30,6 +30,7 @@ import org.telegram.messenger.tv.R;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.TvStyle;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
@@ -52,10 +53,12 @@ public class AccountInfoDialog extends Dialog {
     private static final int TEXT_2 = TvStyle.TEXT_2;
     private static final int TEXT_3 = TvStyle.TEXT_3;
     private static final int CONNECTED = TvStyle.CONNECTED;
-    private static final int PHOTO_DP = 160;
     private static final int CARD_WIDTH_DP = 820;
 
     private final int account;
+    /** A TV: the card is wide, photo on the left. On a phone it is a column (see Device). */
+    private final boolean tv;
+    private final int photoDp;
     private final AvatarDrawable avatarDrawable = new AvatarDrawable();
     private BackupImageView photoView;
     private TextView nameView;
@@ -65,6 +68,8 @@ public class AccountInfoDialog extends Dialog {
         // Full screen and transparent: the card and its scrim are drawn here, not by the theme
         super(activity, android.R.style.Theme_Translucent_NoTitleBar);
         this.account = account;
+        this.tv = Device.isTv(activity);
+        this.photoDp = tv ? 160 : 112;
         build();
         showUser(user);
         reloadUser();
@@ -81,13 +86,16 @@ public class AccountInfoDialog extends Dialog {
         FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(SCRIM);
 
-        // Wide, as the screen: the photo on the left, the rest on the right
+        // Wide, as the screen: the photo on the left, the rest on the right. A column on a phone.
         LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(48), dp(40), dp(52), dp(40));
+        card.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        card.setGravity(tv ? Gravity.CENTER_VERTICAL : Gravity.CENTER_HORIZONTAL);
+        if (tv) card.setPadding(dp(48), dp(40), dp(52), dp(40)); else card.setPadding(dp(24), dp(28), dp(24), dp(24));
         card.setBackground(cardBackground());
-        root.addView(card, new FrameLayout.LayoutParams(dp(CARD_WIDTH_DP), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+            tv ? dp(CARD_WIDTH_DP) : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        if (!tv) cardLp.leftMargin = cardLp.rightMargin = dp(16);
+        root.addView(card, cardLp);
 
         // Photo, in a ring of the accent color
         FrameLayout ring = new FrameLayout(ctx);
@@ -96,28 +104,36 @@ public class AccountInfoDialog extends Dialog {
         ringBg.setStroke(dp(3), ACCENT);
         ring.setBackground(ringBg);
         photoView = new BackupImageView(ctx);
-        photoView.setRoundRadius(dp(PHOTO_DP / 2));
+        photoView.setRoundRadius(dp(photoDp / 2));
         photoView.getImageReceiver().setCurrentAccount(account);
-        ring.addView(photoView, new FrameLayout.LayoutParams(dp(PHOTO_DP), dp(PHOTO_DP), Gravity.CENTER));
-        card.addView(ring, new LinearLayout.LayoutParams(dp(PHOTO_DP + 20), dp(PHOTO_DP + 20)));
-        avatarDrawable.setTextSize(dp(56));
+        ring.addView(photoView, new FrameLayout.LayoutParams(dp(photoDp), dp(photoDp), Gravity.CENTER));
+        card.addView(ring, new LinearLayout.LayoutParams(dp(photoDp + 20), dp(photoDp + 20)));
+        avatarDrawable.setTextSize(dp(tv ? 56 : 40));
 
         LinearLayout column = new LinearLayout(ctx);
         column.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams columnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        columnLp.leftMargin = dp(44);
+        LinearLayout.LayoutParams columnLp;
+        if (tv) {
+            columnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            columnLp.leftMargin = dp(44);
+        } else {
+            column.setGravity(Gravity.CENTER_HORIZONTAL);
+            columnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            columnLp.topMargin = dp(18);
+        }
         card.addView(column, columnLp);
 
         nameView = new TextView(ctx);
         nameView.setTextColor(Color.WHITE);
-        nameView.setTextSize(30f);
+        nameView.setTextSize(tv ? 30f : 24f);
+        if (!tv) nameView.setGravity(Gravity.CENTER);
         nameView.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         nameView.setMaxLines(2);
         nameView.setEllipsize(TextUtils.TruncateAt.END);
         column.addView(nameView, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // "In uso su questa TV", with a green dot
+        // "In uso su questa TV" (or on this phone), with a green dot
         LinearLayout chip = new LinearLayout(ctx);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -130,7 +146,7 @@ public class AccountInfoDialog extends Dialog {
         dot.setBackground(dotBg);
         chip.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
         TextView chipText = new TextView(ctx);
-        chipText.setText("In uso su questa TV");
+        chipText.setText("In uso su " + Device.thisDevice(ctx));
         chipText.setTextColor(TEXT_2);
         chipText.setTextSize(14f);
         LinearLayout.LayoutParams chipTextLp = new LinearLayout.LayoutParams(
@@ -153,7 +169,8 @@ public class AccountInfoDialog extends Dialog {
 
         Button close = TvStyle.pill(ctx, "Chiudi", 0, false);
         close.setOnClickListener(v -> dismiss());
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(180), dp(52));
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+            tv ? dp(180) : ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         closeLp.topMargin = dp(24);
         column.addView(close, closeLp);
 
@@ -170,7 +187,7 @@ public class AccountInfoDialog extends Dialog {
         avatarDrawable.setInfo(account, user);
         // The big photo, the small one until it arrives, the initials until then or without a photo
         photoView.setImage(
-            ImageLocation.getForUserOrChat(user, ImageLocation.TYPE_BIG), PHOTO_DP + "_" + PHOTO_DP,
+            ImageLocation.getForUserOrChat(user, ImageLocation.TYPE_BIG), photoDp + "_" + photoDp,
             ImageLocation.getForUserOrChat(user, ImageLocation.TYPE_SMALL), "50_50",
             avatarDrawable, null, null, 0, user);
 
@@ -221,7 +238,7 @@ public class AccountInfoDialog extends Dialog {
         TextView valueView = new TextView(ctx);
         valueView.setText(value);
         valueView.setTextColor(Color.WHITE);
-        valueView.setTextSize(20f);
+        valueView.setTextSize(tv ? 20f : 17f);
         valueView.setSingleLine(true);
         valueView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(valueView);
@@ -258,8 +275,13 @@ public class AccountInfoDialog extends Dialog {
         glow.setShape(GradientDrawable.RECTANGLE);
         glow.setCornerRadius(dp(24));
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        glow.setGradientCenter((48 + (PHOTO_DP + 20) / 2f) / CARD_WIDTH_DP, 0.5f);
-        glow.setGradientRadius(dp(300));
+        if (tv) {
+            glow.setGradientCenter((48 + (photoDp + 20) / 2f) / CARD_WIDTH_DP, 0.5f);
+            glow.setGradientRadius(dp(300));
+        } else {
+            glow.setGradientCenter(0.5f, 0.2f); // the photo, at the top of the column
+            glow.setGradientRadius(dp(220));
+        }
         glow.setColors(new int[]{0x38FF4D67, 0x00FF4D67});
         return new LayerDrawable(new Drawable[]{base, glow});
     }

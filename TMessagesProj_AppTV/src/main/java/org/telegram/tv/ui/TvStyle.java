@@ -53,8 +53,8 @@ public final class TvStyle {
     }
 
     /**
-     * A pill button as in the matches screen: translucent, white when focused. A dangerous one
-     * (log out) has red text, and turns red when focused.
+     * A pill button as in the matches screen: translucent, white when focused (or pressed, on a
+     * phone). A dangerous one (log out) has red text, and turns red when focused.
      */
     public static Button pill(Context context, String text, int icon, boolean danger) {
         Button button = new Button(context);
@@ -68,8 +68,9 @@ public final class TvStyle {
         button.setStateListAnimator(null);
         int padding = dp(context, 24);
         button.setPadding(padding, 0, padding, 0);
-        int[][] states = {new int[]{android.R.attr.state_focused}, new int[]{}};
+        int[][] states = {new int[]{android.R.attr.state_pressed}, new int[]{android.R.attr.state_focused}, new int[]{}};
         ColorStateList textColors = new ColorStateList(states, new int[]{
+            danger ? Color.WHITE : BACKGROUND,
             danger ? Color.WHITE : BACKGROUND,
             danger ? DANGER_TEXT : Color.WHITE});
         button.setTextColor(textColors);
@@ -86,8 +87,26 @@ public final class TvStyle {
         int radius = dp(context, 100);
         StateListDrawable background = new StateListDrawable();
         background.addState(states[0], rounded(danger ? ACCENT : Color.WHITE, radius, 0, 0));
-        background.addState(states[1], rounded(0x14FFFFFF, radius, dp(context, 1), 0x1FFFFFFF));
+        background.addState(states[1], rounded(danger ? ACCENT : Color.WHITE, radius, 0, 0));
+        background.addState(states[2], rounded(0x14FFFFFF, radius, dp(context, 1), 0x1FFFFFFF));
         button.setBackground(background);
+        if (icon != 0) centerIconAndText(button, padding);
         return button;
+    }
+
+    /**
+     * A button wider than its content (full width, on a phone): the icon stays with the text in
+     * the middle, instead of at the left edge. Its side padding grows to what is left over.
+     */
+    private static void centerIconAndText(Button button, int minPadding) {
+        button.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            Drawable icon = button.getCompoundDrawables()[0];
+            int content = (icon != null ? icon.getBounds().width() + button.getCompoundDrawablePadding() : 0)
+                + (int) Math.ceil(button.getPaint().measureText(button.getText().toString()));
+            int side = Math.max(minPadding, (r - l - content) / 2);
+            if (side != button.getPaddingLeft()) {
+                button.post(() -> button.setPadding(side, 0, side, 0));
+            }
+        });
     }
 }

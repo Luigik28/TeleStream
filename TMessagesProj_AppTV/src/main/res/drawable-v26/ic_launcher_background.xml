@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone launcher icon (ic_launcher), background: the tile of ic_telestream with its glows,
+     square (the launcher gives it its shape). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="320"
+    android:viewportHeight="320">
+
+    <group>
+        <!-- The color of the match cards -->
+        <path
+            android:fillColor="#111726"
+            android:pathData="M0,0 L320,0 L320,320 L0,320 Z" />
+        <path android:pathData="M0,0 L320,0 L320,320 L0,320 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="300"
+                    android:centerY="10"
+                    android:gradientRadius="250">
+                    <item android:offset="0" android:color="#61FF4D67" />
+                    <item android:offset="1" android:color="#00FF4D67" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M0,0 L320,0 L320,320 L0,320 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="10"
+                    android:centerY="320"
+                    android:gradientRadius="220">
+                    <item android:offset="0" android:color="#38406EFF" />
+                    <item android:offset="1" android:color="#00406EFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+</vector>

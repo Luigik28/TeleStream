@@ -16,8 +16,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.telegram.PhoneFormat.PhoneFormat;
@@ -29,6 +31,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tv.login.Accounts;
 import org.telegram.tv.login.TvLaunchActivity;
 import org.telegram.tv.login.TvLoginActivity;
+import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.TvStyle;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
@@ -41,14 +44,18 @@ import java.util.ArrayList;
  * makes it the one in use (the bot and the matches start again with it), and "Aggiungi account"
  * logs one more in, while Telegram allows it (see Accounts). Below: the card of the account in
  * use, and the logout, which leaves the other accounts on the TV and goes to the next one.
+ *
+ * On a phone (see Device) the same screen is touched: it scrolls, the tiles are smaller and
+ * scroll sideways, the buttons are one under the other and there are no key hints.
  */
 public class TvSettingsActivity extends Activity {
 
     private static final String TAG = "TvSettings";
-    private static final int PHOTO_DP = 96;
-    private static final int TILE_WIDTH_DP = 184;
 
     private final int account = UserConfig.selectedAccount;
+    private boolean tv;
+    private int photoDp;
+    private int tileWidthDp;
     private LinearLayout tiles;
     private TextView countView;
 
@@ -56,6 +63,9 @@ public class TvSettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Accounts.loadAll();
+        tv = Device.isTv(this);
+        photoDp = tv ? 96 : 76;
+        tileWidthDp = tv ? 184 : 150;
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundResource(R.drawable.splash_background);
@@ -63,11 +73,20 @@ public class TvSettingsActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(64), dp(40), dp(64), 0);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        root.addView(content, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (tv) {
+            content.setPadding(dp(64), dp(40), dp(64), 0);
+            root.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            content.setPadding(dp(20), dp(28), dp(20), dp(28));
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
         // "● Impostazioni", as "● Partite" in the matches screen
         LinearLayout titleRow = new LinearLayout(this);
@@ -79,7 +98,7 @@ public class TvSettingsActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("Impostazioni");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(34f);
+        title.setTextSize(tv ? 34f : 28f);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -88,9 +107,9 @@ public class TvSettingsActivity extends Activity {
         content.addView(titleRow);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Scegli l'account Telegram da usare su questa TV");
+        subtitle.setText("Scegli l'account Telegram da usare su " + Device.thisDevice(this));
         subtitle.setTextColor(TvStyle.TEXT_2);
-        subtitle.setTextSize(17f);
+        subtitle.setTextSize(tv ? 17f : 15f);
         LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subtitleLp.topMargin = dp(4);
@@ -130,21 +149,33 @@ public class TvSettingsActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tilesLp.topMargin = dp(12);
         tilesLp.leftMargin = -dp(12); // the tiles' padding: the photos line up with the title
-        content.addView(tiles, tilesLp);
+        if (tv) {
+            content.addView(tiles, tilesLp);
+        } else {
+            // On a phone up to four tiles don't fit: they scroll sideways
+            HorizontalScrollView tilesScroll = new HorizontalScrollView(this);
+            tilesScroll.setHorizontalScrollBarEnabled(false);
+            tilesScroll.setClipToPadding(false);
+            tilesScroll.addView(tiles);
+            tilesLp.rightMargin = -dp(20); // to the edge of the screen
+            content.addView(tilesScroll, tilesLp);
+        }
 
         LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         Button info = TvStyle.pill(this, "Info account", R.drawable.ic_info, false);
         info.setOnClickListener(v -> showAccountInfo());
-        actions.addView(info, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+        actions.addView(info, new LinearLayout.LayoutParams(
+            tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
         Button logout = TvStyle.pill(this, "Esci da questo account", R.drawable.ic_logout, true);
         logout.setOnClickListener(v -> confirmLogout());
-        LinearLayout.LayoutParams logoutLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
-        logoutLp.leftMargin = dp(16);
+        LinearLayout.LayoutParams logoutLp = new LinearLayout.LayoutParams(
+            tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        if (tv) logoutLp.leftMargin = dp(16); else logoutLp.topMargin = dp(12);
         actions.addView(logout, logoutLp);
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionsLp.topMargin = dp(20);
+            tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(tv ? 20 : 28);
         content.addView(actions, actionsLp);
 
         // Keys, as at the bottom of the matches screen
@@ -157,9 +188,10 @@ public class TvSettingsActivity extends Activity {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
         footerLp.leftMargin = dp(64);
         footerLp.bottomMargin = dp(24);
-        root.addView(footer, footerLp);
+        if (tv) root.addView(footer, footerLp); // a phone has no remote
 
         setContentView(root);
+        Device.setUpScreen(this, true);
         buildTiles();
 
         if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -183,8 +215,8 @@ public class TvSettingsActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams tileParams() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(TILE_WIDTH_DP), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(16);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(tileWidthDp), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(tv ? 16 : 4);
         return lp;
     }
 
@@ -199,22 +231,22 @@ public class TvSettingsActivity extends Activity {
         FrameLayout photoBox = new FrameLayout(this);
         View ring = new View(this);
         ring.setBackground(TvStyle.oval(Color.TRANSPARENT, dp(current ? 3 : 2), current ? TvStyle.ACCENT : 0x33FFFFFF));
-        photoBox.addView(ring, new FrameLayout.LayoutParams(dp(PHOTO_DP + 10), dp(PHOTO_DP + 10), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        photoBox.addView(ring, new FrameLayout.LayoutParams(dp(photoDp + 10), dp(photoDp + 10), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         BackupImageView photo = new BackupImageView(this);
-        photo.setRoundRadius(dp(PHOTO_DP / 2));
+        photo.setRoundRadius(dp(photoDp / 2));
         // The photo is downloaded with the connection of its own account
         photo.getImageReceiver().setCurrentAccount(a);
         AvatarDrawable avatar = new AvatarDrawable();
-        avatar.setTextSize(dp(34));
+        avatar.setTextSize(dp(tv ? 34 : 28));
         if (user != null) {
             avatar.setInfo(a, user);
             photo.setImage(
-                ImageLocation.getForUserOrChat(user, ImageLocation.TYPE_BIG), PHOTO_DP + "_" + PHOTO_DP,
+                ImageLocation.getForUserOrChat(user, ImageLocation.TYPE_BIG), photoDp + "_" + photoDp,
                 ImageLocation.getForUserOrChat(user, ImageLocation.TYPE_SMALL), "50_50",
                 avatar, null, null, 0, user);
         }
-        FrameLayout.LayoutParams photoLp = new FrameLayout.LayoutParams(dp(PHOTO_DP), dp(PHOTO_DP), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams photoLp = new FrameLayout.LayoutParams(dp(photoDp), dp(photoDp), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         photoLp.topMargin = dp(5);
         photoBox.addView(photo, photoLp);
 
@@ -230,7 +262,7 @@ public class TvSettingsActivity extends Activity {
             photoBox.addView(badge, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         }
-        tile.addView(photoBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PHOTO_DP + 22)));
+        tile.addView(photoBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(photoDp + 22)));
 
         String name = user == null ? "" : ((user.first_name != null ? user.first_name : "") + " "
             + (user.last_name != null ? user.last_name : "")).trim();
@@ -257,11 +289,11 @@ public class TvSettingsActivity extends Activity {
         plus.setImageResource(R.drawable.ic_add);
         plus.setImageTintList(ColorStateList.valueOf(TvStyle.TEXT_2));
         plus.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int inset = dp(31);
+        int inset = dp(tv ? 31 : 25);
         plus.setPadding(inset, inset, inset, inset);
         plus.setBackground(circle);
-        photoBox.addView(plus, new FrameLayout.LayoutParams(dp(PHOTO_DP + 10), dp(PHOTO_DP + 10), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        tile.addView(photoBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PHOTO_DP + 22)));
+        photoBox.addView(plus, new FrameLayout.LayoutParams(dp(photoDp + 10), dp(photoDp + 10), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        tile.addView(photoBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(photoDp + 22)));
         addTileTexts(tile, "Aggiungi account", "Con il QR o il numero");
         tile.setOnClickListener(v -> {
             Log.d(TAG, "adding an account in slot " + slot);
@@ -279,6 +311,8 @@ public class TvSettingsActivity extends Activity {
         tile.setFocusable(true);
         tile.setClickable(true);
         StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_pressed},
+            TvStyle.rounded(TvStyle.TILE_FOCUSED, dp(22), dp(3), TvStyle.ACCENT));
         background.addState(new int[]{android.R.attr.state_focused},
             TvStyle.rounded(TvStyle.TILE_FOCUSED, dp(22), dp(3), TvStyle.ACCENT));
         background.addState(new int[]{}, TvStyle.rounded(Color.TRANSPARENT, dp(22), 0, 0));
@@ -294,7 +328,7 @@ public class TvSettingsActivity extends Activity {
         TextView titleView = new TextView(this);
         titleView.setText(title);
         titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(18f);
+        titleView.setTextSize(tv ? 18f : 14f);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine(true);
@@ -307,7 +341,7 @@ public class TvSettingsActivity extends Activity {
         TextView detailView = new TextView(this);
         detailView.setText(detail);
         detailView.setTextColor(TvStyle.TEXT_3);
-        detailView.setTextSize(14f);
+        detailView.setTextSize(tv ? 14f : 12f);
         detailView.setGravity(Gravity.CENTER);
         detailView.setSingleLine(true);
         detailView.setEllipsize(TextUtils.TruncateAt.END);
@@ -356,8 +390,8 @@ public class TvSettingsActivity extends Activity {
         new ConfirmDialog(this,
             name.isEmpty() ? "Uscire dall'account?" : "Uscire da " + name + "?",
             others
-                ? "L'account viene scollegato da questa TV. Gli altri restano collegati: passi al prossimo."
-                : "L'account viene scollegato da questa TV. Per rientrare serviranno di nuovo il codice QR o il numero di telefono.",
+                ? "L'account viene scollegato da " + Device.thisDevice(this) + ". Gli altri restano collegati: passi al prossimo."
+                : "L'account viene scollegato da " + Device.thisDevice(this) + ". Per rientrare serviranno di nuovo il codice QR o il numero di telefono.",
             "Esci",
             this::doLogout).show();
     }

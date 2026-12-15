@@ -43,6 +43,7 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tv.activity.TvMainActivity;
+import org.telegram.tv.ui.Device;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -68,6 +69,9 @@ import java.util.HashMap;
  * QR stops meanwhile. Both methods end with the two-step password if the account has one
  * (SESSION_PASSWORD_NEEDED: account.getPassword, then auth.checkPassword with SRP). The phone
  * number, the code and the password are never logged.
+ *
+ * On a phone (see Device) the number comes first and the QR is the second method: the QR has to
+ * be scanned with another device, and Telegram's code arrives on this one.
  */
 public class TvLoginActivity extends Activity implements NotificationCenter.NotificationCenterDelegate {
 
@@ -129,6 +133,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
     /** The password is asked after the QR (going back returns to it) rather than after the code. */
     private boolean passwordAfterQr;
     private Object backCallback; // android.window.OnBackInvokedCallback on API 33+
+    /** On a phone: the login starts from the number, and BACK there leaves (see Device). */
+    private boolean phoneFirst;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -148,7 +154,9 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         }
         addingAccount = !Accounts.loggedIn().isEmpty();
         Log.d(TAG, "login of account " + account + (addingAccount ? " (adding one)" : ""));
-        setContentView(R.layout.activity_tv_login);
+        phoneFirst = !Device.isTv(this);
+        setContentView(phoneFirst ? R.layout.activity_tv_login_phone : R.layout.activity_tv_login);
+        Device.setUpScreen(this, true);
         qrImageView = findViewById(R.id.qr_image);
         statusText = findViewById(R.id.status_text);
         refreshButton = findViewById(R.id.refresh_button);
@@ -157,7 +165,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         // Strings come from LocaleController, not from Android resources (see the layout).
         this.<TextView>findViewById(R.id.tv_title).setText(addingAccount
             ? "Aggiungi un account" : LocaleController.getString(org.telegram.messenger.R.string.AuthAnotherClient));
-        this.<TextView>findViewById(R.id.login_steps).setText("1. Apri Telegram sul telefono\n"
+        this.<TextView>findViewById(R.id.login_steps).setText((phoneFirst
+                ? "1. Apri Telegram su un altro telefono o tablet\n" : "1. Apri Telegram sul telefono\n")
             + "2. Vai in Impostazioni → Dispositivi\n"
             + "3. Tocca «Collega dispositivo desktop»\n"
             + "4. Inquadra questo codice QR");
@@ -168,8 +177,12 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         // Fallback: if the session is authorized via a server push we may have missed
         NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.mainUserInfoChanged);
 
-        statusText.setText(LocaleController.getString(org.telegram.messenger.R.string.Loading));
-        pollExportToken();
+        if (phoneFirst) {
+            showStep(STEP_PHONE);
+        } else {
+            statusText.setText(LocaleController.getString(org.telegram.messenger.R.string.Loading));
+            pollExportToken();
+        }
     }
 
     @Override
@@ -449,7 +462,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
     /** The account is already on this TV: it becomes the one in use. */
     private void useExistingAccount(int existing) {
         Log.d(TAG, "account already on the TV, in slot " + existing);
-        Toast.makeText(this, "Questo account è già collegato alla TV: ora è quello in uso", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Questo account è già collegato " + Device.toThisDevice(this) + ": ora è quello in uso",
+            Toast.LENGTH_LONG).show();
         destroyed = true;
         handler.removeCallbacksAndMessages(null);
         Accounts.switchTo(this, existing);
@@ -530,7 +544,10 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         start.setOnClickListener(v -> startPhoneLogin());
         phoneNext.setOnClickListener(v -> onPhoneNext());
         phoneResend.setOnClickListener(v -> resendCode());
-        phoneBack.setOnClickListener(v -> phoneGoBack());
+        // "Usa il codice QR" on the number; "Cambia numero" or the QR on the code and the password
+        phoneBack.setOnClickListener(v -> {
+            if (phoneStep == STEP_PHONE) showQrScreen(); else phoneGoBack();
+        });
         phoneInput.setOnEditorActionListener((v, actionId, event) -> {
             if (event == null || event.getAction() == KeyEvent.ACTION_DOWN) onPhoneNext();
             return true;
@@ -578,7 +595,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         boolean phone = step != STEP_NONE;
         qrScreen.setVisibility(phone ? View.GONE : View.VISIBLE);
         phoneScreen.setVisibility(phone ? View.VISIBLE : View.GONE);
-        updateBackCallback(phone);
+        updateBackCallback(handlesBack(step));
         if (!phone) return;
 
         setBusy(false);
@@ -586,7 +603,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         phoneResend.setVisibility(View.GONE);
         switch (step) {
             case STEP_PHONE:
-                phoneTitle.setText("Accedi con il numero di telefono");
+                phoneTitle.setText(!phoneFirst ? "Accedi con il numero di telefono"
+                    : addingAccount ? "Aggiungi un account" : "Accedi con Telegram");
                 phoneText.setText("Scrivi il numero del tuo account Telegram con il prefisso: +39 per "
                     + "l'Italia c'è già. Telegram ti manda un codice per entrare.");
                 setInputType(InputType.TYPE_CLASS_PHONE);
@@ -654,8 +672,11 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
                 ConnectionsManager.getInstance(account).cleanup(true);
                 if (passwordAfterQr) showQrScreen(); else showStep(STEP_PHONE);
                 break;
-            default:
-                showQrScreen();
+            case STEP_PHONE:
+                if (phoneFirst) finish(); else showQrScreen();
+                break;
+            default: // the QR, on a phone: back to the number
+                startPhoneLogin();
                 break;
         }
     }
@@ -736,7 +757,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         if (sent.type instanceof TLRPC.TL_auth_sentCodeTypeSetUpEmailRequired
                 || sent.type instanceof TLRPC.TL_auth_sentCodeTypeFirebaseSms) {
             // Telegram wants an email set up, or a check this app can't do
-            setMessage("Telegram non può mandare il codice a questa TV: entra con il codice QR.", true);
+            setMessage("Telegram non può mandare il codice a " + Device.thisDevice(this) + ": entra con il codice QR.", true);
             return;
         }
         phoneCodeHash = sent.phone_code_hash;
@@ -749,8 +770,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
 
     private String codeDescription() {
         if (codeType instanceof TLRPC.TL_auth_sentCodeTypeApp) {
-            return "Telegram ti ha mandato il codice sugli altri dispositivi dove hai l'account: "
-                + "aprilo sul telefono, nella chat «Telegram».";
+            return "Telegram ti ha mandato il codice nell'app, sui dispositivi dove hai già l'account: "
+                + "lo trovi nella chat «Telegram».";
         }
         if (codeType instanceof TLRPC.TL_auth_sentCodeTypeSmsWord) {
             return "Ti abbiamo mandato un SMS: scrivi la parola che contiene.";
@@ -1047,11 +1068,16 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         if (imm != null) imm.hideSoftInputFromWindow(phoneInput.getWindowToken(), 0);
     }
 
-    // BACK goes one step back in the phone login; on the QR it leaves the app as before.
+    // BACK goes one step back in the phone login; on the first screen (the QR on a TV, the number
+    // on a phone) it leaves as usual.
+
+    private boolean handlesBack(int step) {
+        return phoneFirst ? step != STEP_PHONE : step != STEP_NONE;
+    }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && phoneStep != STEP_NONE) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && handlesBack(phoneStep)) {
             phoneGoBack();
             return true;
         }
@@ -1060,14 +1086,14 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
 
     /**
      * Also needed: the library's manifest enables the Android 13+ back dispatcher, which on some
-     * TVs skips onKeyDown(KEYCODE_BACK) (see TvSettingsActivity). Registered only while the phone
-     * login is on screen, so that on the QR BACK still leaves.
+     * TVs skips onKeyDown(KEYCODE_BACK) (see TvSettingsActivity), and phones with Android 16+
+     * never call it. Registered only away from the first screen, so that there BACK still leaves.
      */
-    private void updateBackCallback(boolean phone) {
+    private void updateBackCallback(boolean handled) {
         if (Build.VERSION.SDK_INT < 33) return;
-        if (phone && backCallback == null) {
+        if (handled && backCallback == null) {
             backCallback = BackInvokedRegistration.register(this, this::phoneGoBack);
-        } else if (!phone && backCallback != null) {
+        } else if (!handled && backCallback != null) {
             BackInvokedRegistration.unregister(this, backCallback);
             backCallback = null;
         }

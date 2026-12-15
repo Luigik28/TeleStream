@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone launcher icon (ic_launcher), foreground: the TV and the plane of ic_telestream,
+     smaller, so that the launcher's mask doesn't cut them. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="320"
+    android:viewportHeight="320">
+
+    <group
+        android:pivotX="160"
+        android:pivotY="160"
+        android:scaleX="0.78"
+        android:scaleY="0.78"
+        android:translateY="-4">
+
+        <!-- TV stand neck and foot -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M136,226 L184,226 L184,252 L136,252 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M114,246 L206,246 A8,8 0 0 1 214,254 A8,8 0 0 1 206,262 L114,262 A8,8 0 0 1 106,254 A8,8 0 0 1 114,246 Z" />
+
+        <!-- TV frame and screen (the background of the matches screen) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M62,66 L258,66 A22,22 0 0 1 280,88 L280,212 A22,22 0 0 1 258,234 L62,234 A22,22 0 0 1 40,212 L40,88 A22,22 0 0 1 62,66 Z" />
+        <path
+            android:fillColor="#080B13"
+            android:pathData="M68,82 L252,82 A12,12 0 0 1 264,94 L264,206 A12,12 0 0 1 252,218 L68,218 A12,12 0 0 1 56,206 L56,94 A12,12 0 0 1 68,82 Z" />
+
+        <!-- Paper plane in the accent of the matches screen -->
+        <path
+            android:fillColor="#FF4D67"
+            android:pathData="M98,146 L218,108 L150,164 Z" />
+        <path
+            android:fillColor="#D63A52"
+            android:pathData="M150,164 L218,108 L176,194 Z" />
+        <path
+            android:fillColor="#FF9AA8"
+            android:pathData="M150,164 L176,194 L142,184 Z" />
+
+        <!-- Live dot, as next to "Partite" on the matches screen -->
+        <path
+            android:fillAlpha="0.28"
+            android:fillColor="#FF4D67"
+            android:pathData="M70,106 a14,14 0 1 0 28,0 a14,14 0 1 0 -28,0" />
+        <path
+            android:fillColor="#FF4D67"
+            android:pathData="M77,106 a7,7 0 1 0 14,0 a7,7 0 1 0 -14,0" />
+
+    </group>
+
+</vector>

@@ -2,8 +2,10 @@ package org.telegram.tv.webapp;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.Toast;
 
@@ -16,6 +18,7 @@ import org.json.JSONObject;
 import org.telegram.messenger.tv.R;
 import org.telegram.tv.activity.TvMainActivity;
 import org.telegram.tv.activity.TvSettingsActivity;
+import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.MatchInfoLoader;
 import org.telegram.tv.ui.TeamLogoLoader;
 
@@ -34,6 +37,9 @@ import java.util.Collections;
  * full-screen playback with channel-style switching between live events. The remote's keys go
  * to that script; when it steps aside ("pointer" mode: the original page, or a page it doesn't
  * understand) they drive the pointer instead.
+ *
+ * On a phone the same interface is touched (the script's touch mode): the list turns with the
+ * phone, the video plays in landscape and full screen, and BACK still goes to the script.
  */
 public class TvMatchesActivity extends TvWebAppActivity {
 
@@ -45,6 +51,8 @@ public class TvMatchesActivity extends TvWebAppActivity {
     private boolean tvUiSeen;
     private TeamLogoLoader logos;
     private MatchInfoLoader matchInfo;
+    /** On a phone: the video is on screen (landscape, no system bars, screen kept on). */
+    private boolean phonePlayer;
 
     public static Intent forLink(Context context, String botUsername, @Nullable String appName,
                                  @Nullable String startParam, String title) {
@@ -93,6 +101,8 @@ public class TvMatchesActivity extends TvWebAppActivity {
             android.util.Log.w(TAG, "TV interface unavailable: the pointer drives the page");
             return;
         }
+        // Before the script, which reads it: touched, not driven by the remote
+        if (isPhone()) WebViewCompat.addDocumentStartJavaScript(webView, "window.__tsTouch=true;", Collections.singleton("*"));
         WebViewCompat.addDocumentStartJavaScript(webView, script, Collections.singleton("*"));
     }
 
@@ -129,9 +139,26 @@ public class TvMatchesActivity extends TvWebAppActivity {
             case "tv_reopen":
                 reopen(json.optBoolean("restart_bot"));
                 break;
+            case "tv_state":
+                if (isPhone()) setPhonePlayer("player".equals(json.optString("state")) && "tv".equals(json.optString("mode")));
+                break;
+            case "tv_play":
+                allowMediaPlayback();
+                break;
             default:
-                break; // tv_play, tv_log, tv_access_error: logged by the bridge
+                break; // tv_log, tv_access_error: logged by the bridge
         }
+    }
+
+    /** On a phone the video plays in landscape and full screen, with the screen kept on. */
+    private void setPhonePlayer(boolean player) {
+        if (player == phonePlayer) return;
+        phonePlayer = player;
+        setRequestedOrientation(player ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        Device.setImmersive(this, player);
+        if (player) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     /**

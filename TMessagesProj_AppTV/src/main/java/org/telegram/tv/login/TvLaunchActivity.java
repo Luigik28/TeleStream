@@ -13,6 +13,7 @@ import android.widget.ImageView;
 import org.telegram.messenger.tv.R;
 import org.telegram.tv.login.TvLoginActivity;
 import org.telegram.tv.activity.TvMainActivity;
+import org.telegram.tv.ui.Device;
 
 public class TvLaunchActivity extends Activity {
 
@@ -22,6 +23,7 @@ public class TvLaunchActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_tv_launch);
+        Device.setUpScreen(this, true);
 
         ImageView planeView = findViewById(R.id.splash_plane);
         ImageView tvView    = findViewById(R.id.splash_tv);

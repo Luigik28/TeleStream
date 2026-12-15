@@ -3,7 +3,9 @@
 App Android TV per guardare le partite in streaming offerte dal bot Telegram
 `@CherryStreaming_cbot` (Cherry Sport). È un fork di DrKLO/Telegram ridotto
 al solo modulo TV: della libreria Telegram si usano login, MTProto e il
-contenitore delle mini app; l'interfaccia è tutta nostra.
+contenitore delle mini app; l'interfaccia è tutta nostra. La stessa APK
+gira anche sui telefoni, con le schermate adattate al tocco (vedi "Sul
+telefono").
 
 I testi della UI sono in italiano, scritti direttamente nel codice.
 
@@ -113,6 +115,38 @@ fa al posto suo quello che farebbe l'utente.
 Package `org.telegram.tv` in `TMessagesProj_AppTV/src/main/java`; inoltre
 `org.telegram.messenger.ApplicationLoaderImpl` (application id per la libreria).
 
+## Sul telefono
+Una sola APK: `ui/Device.isTv()` (modalità TV di `UiModeManager` o
+`FEATURE_LEANBACK`) decide. Sulla TV non cambia niente; su telefono e tablet:
+- avvio: `TvLaunchActivity` ha anche la categoria `LAUNCHER`; icona
+  adattiva `drawable-anydpi-v26/ic_launcher.xml` (sfondo e TV di
+  `ic_telestream`, rimpicciolita per la maschera del launcher); sotto
+  Android 8 resta `ic_telestream`
+- `Device.setUpScreen()` dopo `setContentView`: barre di sistema visibili
+  (il tema è a tutto schermo per la TV), contenuto sotto le barre (da
+  Android 15 è obbligatorio) con il padding di barre, notch e tastiera
+  sulla vista radice; login, bot, impostazioni e mini app in verticale.
+  `Device.thisDevice()` per i testi che nominano il dispositivo ("questa TV",
+  "questo telefono")
+- login (`layout/activity_tv_login_phone.xml`, stesse viste): prima il
+  numero (il codice arriva in Telegram sullo stesso telefono), il QR è il
+  secondo metodo (va inquadrato con un altro dispositivo). BACK sul numero
+  esce, sul QR torna al numero
+- mini app: tutto schermo, senza `PhoneSpoof` (è già un telefono) né
+  puntatore; i link si aprono (browser o app Telegram), ma solo entro 10 s
+  da un tocco, come fa Telegram. I link del bot in `TvMainActivity` pure
+- partite: `TvMatchesActivity` mette `window.__tsTouch` prima di
+  `matches_tv.js`, che passa alla modalità touch (vedi sotto); con
+  `tv_state` in `player` il telefono va in orizzontale, senza barre e con lo
+  schermo acceso, altrimenti gira libero. BACK (gesto) arriva sempre allo
+  script con `__tvKey('back')`
+- impostazioni e schede: in colonna, schede degli account più piccole e
+  scorrevoli di lato, pulsanti a tutta larghezza, niente suggerimenti dei
+  tasti. I pulsanti hanno anche lo stato premuto
+- Android 16+ con targetSdk 36 non manda più `KEYCODE_BACK` né
+  `onBackPressed` per il gesto indietro: serve l'`OnBackInvokedCallback`, che
+  le schermate registrano già
+
 ## Mini app sulla TV (`webapp/`)
 `TvWebAppActivity` ospita il `BotWebViewContainer` della libreria
 (`ui/web`) e ne implementa il `Delegate`: se upstream cambia quell'interfaccia
@@ -135,12 +169,13 @@ o il comportamento del contenitore, qui va adeguato.
   pagina può accorgersene). Oggi la pagina di verifica rimanda a una pagina
   pubblicitaria esterna
 - i link che la mini app chiede di aprire non vengono seguiti (sulla TV non
-  c'è dove aprirli). Oltre a quelli del bridge, il contenitore apre da sé con
-  un Intent (`Browser.openUrl`) le pagine che la mini app apre in una nuova
-  finestra (`window.open`, `target=_blank`) e i link `tel:`:
-  `TvWebAppActivity.startActivity()` li ferma tutti tranne le nostre
-  schermate. Senza, la pubblicità della pagina di verifica faceva comparire
-  sulla TV "Apri con" (browser, Mediaset Infinity) sopra "Verifica in corso…"
+  c'è dove aprirli; sul telefono sì, vedi "Sul telefono"). Oltre a quelli del
+  bridge, il contenitore apre da sé con un Intent (`Browser.openUrl`) le
+  pagine che la mini app apre in una nuova finestra (`window.open`,
+  `target=_blank`) e i link `tel:`: `TvWebAppActivity.startActivity()` li
+  ferma tutti tranne le nostre schermate. Senza, la pubblicità della pagina
+  di verifica faceva comparire sulla TV "Apri con" (browser, Mediaset
+  Infinity) sopra "Verifica in corso…"
 - bridge "TeleStreamTvBridge": uno script a document start avvolge
   `TelegramWebviewProxy.postEvent`; gli eventi `tv_*` arrivano a
   `onTvEvent()` della sottoclasse
@@ -178,9 +213,23 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - modalità `tv` (tasti allo script) o `pointer` (pagina originale col
   puntatore: MENU o "Pagina originale"; ci va da sola se dopo 20 s non ha
   visto eventi, e lato nativo se lo script non si fa vivo in 15 s)
+- modalità touch (telefono, `window.__tsTouch`): classe `touch` sulla radice
+  e CSS per lo schermo stretto (griglia a una colonna in verticale,
+  pulsanti in alto solo icona sotto i 600 px, niente numeri né
+  suggerimenti dei tasti), scorrimento nativo invece delle trasformazioni,
+  nessun focus. I tocchi passano da `onTap`: scheda → `activate`, nel player
+  un tocco mostra o nasconde il banner con Pausa, Cambia partita (striscia
+  scorrevole) e Tutte le partite; "Annulla" all'avvio, "Riprova" sull'errore.
+  Tirando giù la lista dall'inizio si aggiorna, come con Aggiorna (`setUpPull`:
+  scende un cerchio come in Android, che gira finché arriva la lista o
+  scadono i 15 s). `<tv-ui>` prende i tocchi solo qui (sulla TV ha
+  `pointer-events:none`). Striscia, banner e toast nascosti (opacità 0) hanno
+  `pointer-events:none`: la striscia chiusa copriva metà del video e i
+  pulsanti del banner
 - protocollo:
-  - JS → nativo: `tv_mode`, `tv_logo`, `tv_games`, `tv_toast`,
-    `tv_settings`, `tv_reopen`, `tv_access_error`, `tv_play`, `tv_log`
+  - JS → nativo: `tv_mode`, `tv_state` (stato e modalità, a ogni
+    `setState`), `tv_logo`, `tv_games`, `tv_toast`, `tv_settings`,
+    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_log`
   - nativo → JS: `window.__tvKey(nome, repeat)` (true se il tasto è stato
     usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`, `__tvGames(dati)`
   - i nomi dei tasti li assegna `TvMatchesActivity.keyName()`
@@ -231,6 +280,15 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - Della libreria ridotta, sulla Sharp sono provati avvio, lista partite,
   riproduzione, impostazioni, logout, login con QR, uscita (con la release)
   e la verifica col bot (con la debug). Non ancora: chiamata in arrivo.
+- Telefono: provati sul Galaxy A55 (debug) avvio dal launcher, splash, login
+  col numero e codice, QR, BACK nel login, bot fino alle partite, lista
+  (filtri, scorrimento, scheda non ancora iniziata, orizzontale a due
+  colonne), pagina originale e ritorno, impostazioni, info account,
+  conferma d'uscita, aggiornamento tirando giù la lista, player (avvio,
+  orizzontale senza barre e con lo schermo acceso, tocco che mostra e
+  nasconde il banner, Pausa e Riprendi, "Tutte le partite"). Non ancora: la
+  striscia "Cambia partita" (serve più di una partita in diretta), la
+  verifica del bot sul telefono, l'errore d'accesso, un tablet.
 
 ## Libreria ridotta (`TMessagesProj_AppTV/slim/`)
 Quello che la TV non usa della libreria lo togliamo dalla build senza
@@ -397,7 +455,7 @@ Varianti: debug, release, nessun product flavor. APK in
 
 Dopo modifiche a `matches_tv.js`: `node --check` sul file prima della build.
 
-## Test sulla TV
+## Test sulla TV e sul telefono
 TV di test, in rete locale con il debug di rete attivo nelle opzioni
 sviluppatore (IP attuali, possono cambiare):
 
@@ -410,6 +468,15 @@ In comune: WebView 158, solo armeabi-v7a (32 bit), schermo 4K ma 1920x1080
 a densità 320 per le app (la pagina della mini app vede 960x540 px CSS).
 Quindi la variante arm64-v8a delle librerie native non è provata su
 nessuna TV di test.
+
+Telefono di test: Samsung Galaxy A55 (SM-A556B), Android 17 (API 37), solo
+arm64-v8a (qui si prova quella variante), 1080x2340 a densità 480 (360x780
+dp), collegato via USB (con `adb -s` il seriale che dà `adb devices`). Lì
+`adb exec-out screencap` funziona; per toccare: `adb shell input tap x y` (pixel veri, 1080x2340) e
+`adb shell uiautomator dump` per le coordinate dei pulsanti. Per provare
+l'orizzontale senza girarlo: `adb shell wm user-rotation lock 1`, poi
+`wm user-rotation free` e `settings put system user_rotation 0` (rotazione
+automatica di nuovo attiva).
 
 Con più TV collegate, ogni comando adb vuole `-s <ip>:5555`:
 

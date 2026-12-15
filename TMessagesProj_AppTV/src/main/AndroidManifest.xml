@@ -77,7 +77,7 @@
     <application
         android:name="org.telegram.messenger.ApplicationLoaderImpl"
         android:label="@string/app_name"
-        android:icon="@drawable/ic_telestream"
+        android:icon="@drawable/ic_launcher"
         android:banner="@drawable/tv_banner"
         tools:replace="android:name,android:label,android:icon,android:banner">
 
@@ -88,9 +88,11 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/TvTheme.Matches">
+            <!-- TV launcher, and the phones' (the same app runs on phones: see ui/Device) -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
@@ -132,7 +134,7 @@
              system flows (e.g. re-opening the app after "Clear storage" in TV Settings) resolve
              the launch intent via the generic LAUNCHER category and land there instead of
              TvLaunchActivity. The other icon aliases are disabled by default but removed too
-             for consistency — none of this makes sense on a TV-only app. -->
+             for consistency. The phones' launcher opens TvLaunchActivity too (LAUNCHER above). -->
         <activity-alias android:name="org.telegram.messenger.DefaultIcon" tools:node="remove" />
         <activity-alias android:name="org.telegram.messenger.VintageIcon" tools:node="remove" />
         <activity-alias android:name="org.telegram.messenger.AquaIcon" tools:node="remove" />

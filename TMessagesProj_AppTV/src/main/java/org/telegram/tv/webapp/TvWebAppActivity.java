@@ -6,11 +6,13 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ValueCallback;
@@ -33,6 +35,7 @@ import org.telegram.messenger.tv.BuildConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tv.ui.Device;
 import org.telegram.ui.web.BotWebViewContainer;
 
 import java.util.Collections;
@@ -49,6 +52,9 @@ import java.util.List;
  * ({@link TvMatchesActivity}) use the whole screen instead ({@link #isTvLayout}).
  *
  * Links the mini app asks to open are not followed: there's nowhere to open them on the TV.
+ *
+ * On a phone (see {@link Device}) the page is simply full screen and touched: no virtual phone,
+ * no disguise (it is a phone), no pointer; links open as in Telegram, after a touch.
  *
  * In auto-close mode (the bot's verification) the page isn't shown: it loads and runs as usual,
  * under a loading screen that looks like {@link org.telegram.tv.activity.TvMainActivity}'s.
@@ -141,13 +147,16 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     private TextView statusText;
     private DpadCursor cursor;
     private boolean pointerEnabled = true;
+    /** Not a TV: the page fills the screen and is touched (see Device). */
+    private boolean onPhone;
+    private long lastTouchMs;
+    /** When a link was last stopped: the library tries twice in a row (an app, then a browser). */
+    private long linkStoppedMs;
 
     private Object backInvokedCallback; // android.window.OnBackInvokedCallback on API 33+
     private int lastViewportHeight;
 
     private boolean autoClose;
-    /** When a link was last stopped: the library tries twice in a row (an app, then a browser). */
-    private long linkStoppedMs;
     private TextView coverStatus;
     private Runnable coverDots;
     private long openedAt;
@@ -164,12 +173,13 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         super.onCreate(savedInstanceState);
         autoClose = getIntent().getBooleanExtra(EXTRA_AUTO_CLOSE, false);
         openedAt = android.os.SystemClock.elapsedRealtime();
+        onPhone = !Device.isTv(this);
         buildUi();
 
         if (!PhoneSpoof.isWebViewSupported()) {
             android.util.Log.w(TAG, "WebView not supported");
             if (autoClose) { finishAuto(false); return; }
-            showStatus("Il WebView di questa TV non supporta le mini app di Telegram.\n"
+            showStatus("Il WebView di " + Device.thisDevice(this) + " non supporta le mini app di Telegram.\n"
                 + "Aggiorna \"Android System WebView\" dal Play Store.");
             return;
         }
@@ -246,8 +256,9 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         root.addView(side, new FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.START | Gravity.CENTER_VERTICAL));
 
-        // Center: the virtual phone (or the whole screen, for pages with their own TV interface).
-        boolean tv = isTvLayout();
+        // Center: the virtual phone (or the whole screen, for pages with their own TV interface
+        // and on a phone).
+        boolean tv = fullLayout();
         if (tv) side.setVisibility(View.GONE);
         phone = new LinearLayout(this);
         phone.setOrientation(LinearLayout.VERTICAL);
@@ -275,6 +286,8 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         }
 
         setContentView(root);
+        // On a phone: the matches turn with the phone (the video in landscape), the rest in portrait
+        Device.setUpScreen(this, !isTvLayout());
 
         // Scale the phone to fit the TV's height and keep the pointer inside it.
         root.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> fitPhone());
@@ -293,7 +306,9 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
-        cover.addView(column, new FrameLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        if (onPhone) column.setPadding(dp(24), 0, dp(24), 0);
+        cover.addView(column, new FrameLayout.LayoutParams(onPhone ? ViewGroup.LayoutParams.MATCH_PARENT : dp(560),
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
         spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
@@ -346,6 +361,16 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         return false;
     }
 
+    /** The page fills the screen: its own TV interface, or a phone. */
+    private boolean fullLayout() {
+        return isTvLayout() || onPhone;
+    }
+
+    /** Not a TV: touched, full screen (see Device). */
+    protected boolean isPhone() {
+        return onPhone;
+    }
+
     /** Shown while the mini app is being opened. */
     protected String loadingText() {
         return "Apertura mini app…";
@@ -359,7 +384,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     }
 
     private void fitPhone() {
-        if (fullscreen || isTvLayout()) {
+        if (fullscreen || fullLayout()) {
             phone.setScaleX(1f);
             phone.setScaleY(1f);
             cursor.setBounds(new Rect(0, 0, root.getWidth(), root.getHeight()));
@@ -388,7 +413,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
                 // Crisp rendering when the phone is scaled down (a hardware layer would be
                 // rasterized at full size, then filtered).
                 webView.setLayerType(View.LAYER_TYPE_NONE, null);
-                PhoneSpoof.apply(webView);
+                if (!onPhone) PhoneSpoof.apply(webView); // on a phone the page sees a phone already
                 installTvBridge(webView);
                 configureWebView(webView);
             }
@@ -428,11 +453,11 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
 
     /** The remote-driven pointer: off while the page itself handles the remote. */
     protected void setPointerEnabled(boolean enabled) {
-        pointerEnabled = enabled;
+        pointerEnabled = enabled && !onPhone; // a phone is touched
         if (cursor == null) return;
         cursor.animate().cancel();
         cursor.setAlpha(1f);
-        cursor.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        cursor.setVisibility(pointerEnabled ? View.VISIBLE : View.GONE);
     }
 
     private TextView makeBottomButton(View.OnClickListener onClick) {
@@ -502,12 +527,18 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouchMs = android.os.SystemClock.elapsedRealtime();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
         handleBack();
     }
 
     protected void handleBack() {
-        if (fullscreen && !isTvLayout()) {
+        if (fullscreen && !fullLayout()) {
             setFullscreen(false);
             try {
                 container.notifyEvent("fullscreen_changed", new JSONObject().put("is_fullscreen", false));
@@ -656,7 +687,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     private void fail(String message) {
         android.util.Log.w(TAG, message);
         if (autoClose) { finishAuto(false); return; } // under the cover nobody would see it
-        showStatus("❌ " + message + "\n\nPremi BACK per tornare indietro");
+        showStatus("❌ " + message + (onPhone ? "\n\nTorna indietro per chiudere" : "\n\nPremi BACK per tornare indietro"));
     }
 
     // ─── Auto-close ───────────────────────────────────────────────────────────
@@ -751,7 +782,23 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
             }
         } catch (Exception ignore) {}
         if (link == null || autoClose) return;
-        Toast.makeText(this, "Link non apribile sulla TV:\n" + link, Toast.LENGTH_LONG).show();
+        if (mayOpenLinks()) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+                return;
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "can't open the link", e);
+            }
+        }
+        Toast.makeText(this, "Link non apribile su " + Device.thisDevice(this) + ":\n" + link, Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * Only on a phone, outside the verification, and as in Telegram only right after a touch: a
+     * page can't open links by itself.
+     */
+    private boolean mayOpenLinks() {
+        return onPhone && !autoClose && android.os.SystemClock.elapsedRealtime() - lastTouchMs < 10_000;
     }
 
     /**
@@ -764,15 +811,17 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     @Override
     public void startActivity(Intent intent, @Nullable Bundle options) {
         android.content.ComponentName component = intent.getComponent();
-        if (component == null || !getPackageName().equals(component.getPackageName())) {
-            android.net.Uri data = intent.getData();
+        boolean ours = component != null && getPackageName().equals(component.getPackageName());
+        if (!ours && !mayOpenLinks()) {
+            Uri data = intent.getData();
             String where = data == null ? intent.getAction() : data.getScheme() + "://" + data.getHost();
             android.util.Log.w(TAG, "external link not opened: " + where); // the host only: no paths or tokens in the log
             long now = android.os.SystemClock.elapsedRealtime();
             boolean again = now - linkStoppedMs < 2_000;
             linkStoppedMs = now;
             if (!autoClose && !again && data != null && data.getHost() != null) {
-                Toast.makeText(this, "Link non apribile sulla TV:\n" + data.getHost(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Link non apribile su " + Device.thisDevice(this) + ":\n" + data.getHost(),
+                    Toast.LENGTH_LONG).show();
             }
             return;
         }
@@ -819,7 +868,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
 
     @Override
     public void onWebAppOpenInvoice(TLRPC.InputInvoice inputInvoice, String slug, TLObject response) {
-        Toast.makeText(this, "Pagamenti non supportati sulla TV", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Pagamenti non supportati su " + Device.thisDevice(this), Toast.LENGTH_LONG).show();
     }
 
     @Override
@@ -866,7 +915,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     private void setFullscreen(boolean fs) {
         if (fullscreen == fs) return;
         fullscreen = fs;
-        if (isTvLayout()) return; // already full screen
+        if (fullLayout()) return; // already full screen
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) phone.getLayoutParams();
         lp.width = fs ? ViewGroup.LayoutParams.MATCH_PARENT : dp(PhoneSpoof.PHONE_WIDTH_DP);
         lp.height = fs ? ViewGroup.LayoutParams.MATCH_PARENT : dp(PhoneSpoof.PHONE_HEIGHT_DP);
