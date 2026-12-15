@@ -135,7 +135,12 @@ o il comportamento del contenitore, qui va adeguato.
   pagina può accorgersene). Oggi la pagina di verifica rimanda a una pagina
   pubblicitaria esterna
 - i link che la mini app chiede di aprire non vengono seguiti (sulla TV non
-  c'è dove aprirli)
+  c'è dove aprirli). Oltre a quelli del bridge, il contenitore apre da sé con
+  un Intent (`Browser.openUrl`) le pagine che la mini app apre in una nuova
+  finestra (`window.open`, `target=_blank`) e i link `tel:`:
+  `TvWebAppActivity.startActivity()` li ferma tutti tranne le nostre
+  schermate. Senza, la pubblicità della pagina di verifica faceva comparire
+  sulla TV "Apri con" (browser, Mediaset Infinity) sopra "Verifica in corso…"
 - bridge "TeleStreamTvBridge": uno script a document start avvolge
   `TelegramWebviewProxy.postEvent`; gli eventi `tv_*` arrivano a
   `onTvEvent()` della sottoclasse

@@ -146,6 +146,8 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
     private int lastViewportHeight;
 
     private boolean autoClose;
+    /** When a link was last stopped: the library tries twice in a row (an app, then a browser). */
+    private long linkStoppedMs;
     private TextView coverStatus;
     private Runnable coverDots;
     private long openedAt;
@@ -750,6 +752,31 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
         } catch (Exception ignore) {}
         if (link == null || autoClose) return;
         Toast.makeText(this, "Link non apribile sulla TV:\n" + link, Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * The library's container opens some links past the bridge, with an Intent of its own
+     * (Browser.openUrl): the pages a mini app opens in a new window (window.open, target=_blank),
+     * and tel: links. The verification page does it with its ad, and the TV asked "Apri con"
+     * over the verification. Those links are stopped here, as the others: only the app's own
+     * screens open from this activity.
+     */
+    @Override
+    public void startActivity(Intent intent, @Nullable Bundle options) {
+        android.content.ComponentName component = intent.getComponent();
+        if (component == null || !getPackageName().equals(component.getPackageName())) {
+            android.net.Uri data = intent.getData();
+            String where = data == null ? intent.getAction() : data.getScheme() + "://" + data.getHost();
+            android.util.Log.w(TAG, "external link not opened: " + where); // the host only: no paths or tokens in the log
+            long now = android.os.SystemClock.elapsedRealtime();
+            boolean again = now - linkStoppedMs < 2_000;
+            linkStoppedMs = now;
+            if (!autoClose && !again && data != null && data.getHost() != null) {
+                Toast.makeText(this, "Link non apribile sulla TV:\n" + data.getHost(), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        super.startActivity(intent, options);
     }
 
     /** Messages from scripts added by subclasses ("tv_" events sent through the TV bridge). */
