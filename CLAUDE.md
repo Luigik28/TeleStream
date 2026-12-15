@@ -41,11 +41,25 @@ fa al posto suo quello che farebbe l'utente.
      lo stesso account può rientrare senza codice. Lasciando la password le
      chiavi si rifanno (`cleanup(true)`): il server terrebbe la connessione in
      attesa della password
-   - prima di decidere carica l'account (`UserConfig.loadConfig()`): la
-     libreria lo fa solo quando crea `ConnectionsManager`, qualche secondo
-     dopo l'avvio, perché `ApplicationLoader.postInitApplication()` nella TV
-     non parte (upstream lo chiama `LaunchActivity`; chiamarlo avvierebbe
-     push, sincronizzazione account, widget e dettatura, che la TV non ha)
+   - prima di decidere carica gli account (`login/Accounts.loadAll()`, cioè
+     `UserConfig.loadConfig()` di ognuno): la libreria lo fa solo quando crea
+     `ConnectionsManager`, qualche secondo dopo l'avvio, perché
+     `ApplicationLoader.postInitApplication()` nella TV non parte (upstream
+     lo chiama `LaunchActivity`; chiamarlo avvierebbe push, sincronizzazione
+     account, widget e dettatura, che la TV non ha)
+   - più account: la libreria tiene ogni account in uno spazio suo (4, con
+     configurazione e connessione separate) e quello in uso in
+     `UserConfig.selectedAccount`, salvato con lo spazio 0. Telegram ne
+     permette 3, 4 con un account Premium. `login/Accounts` li carica, trova
+     lo spazio libero e cambia account (`switchTo`: `selectedAccount`, poi
+     `TvMainActivity` in un task nuovo, quindi bot e partite ripartono con
+     l'account scelto; le schermate leggono `selectedAccount` quando nascono).
+     `TvLoginActivity` lavora sullo spazio di `EXTRA_ACCOUNT`; un account già
+     sulla TV non si collega due volte (QR: `except_ids`; numero: confronto
+     con gli altri account prima di `sendCode`) e la TV passa a quello.
+     L'uscita (`performLogout`) toglie solo l'account in uso: la libreria
+     sceglie da sola il prossimo, e `TvLaunchActivity` continua con quello o
+     va al login
    - `TvLoginActivity` non chiede mai il token del QR se l'account è attivo:
      da una sessione autorizzata Telegram risponde `AUTH_RESTART` e chiude la
      sessione (`AUTH_KEY_UNREGISTERED`), e la TV va riconnessa col telefono
@@ -83,7 +97,18 @@ fa al posto suo quello che farebbe l'utente.
 3. **Partite** — `TvMatchesActivity` è la schermata principale: la mini app
    delle partite a tutto schermo con sopra l'interfaccia TV disegnata da
    `assets/webapp/matches_tv.js` (vedi sotto). Il pulsante ⚙ apre
-   `activity/TvSettingsActivity` (info account, logout).
+   `activity/TvSettingsActivity`: in alto gli account della TV come schede
+   con la foto (OK su quello in uso apre l'info, su un altro lo rende in uso,
+   "Aggiungi account" finché Telegram lo permette), sotto "Info account" ed
+   "Esci da questo account" (conferma in `activity/ConfirmDialog`). Colori e
+   pulsanti in comune in `ui/TvStyle`, come la schermata delle partite (i
+   pulsanti diventano bianchi col focus). Le foto degli altri account si
+   scaricano con la loro connessione (`ImageReceiver.setCurrentAccount`).
+   L'info account è una scheda (`activity/AccountInfoDialog`), con la
+   foto del profilo caricata dalla libreria (`BackupImageView`: `ImageLoader`
+   prepara da solo le sue cartelle, anche senza `postInitApplication()`) e il
+   profilo riletto da Telegram all'apertura (`users.getUsers` con
+   `inputUserSelf`)
 
 Package `org.telegram.tv` in `TMessagesProj_AppTV/src/main/java`; inoltre
 `org.telegram.messenger.ApplicationLoaderImpl` (application id per la libreria).
@@ -189,6 +214,10 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   bot e partite; e un numero non valido (`PHONE_NUMBER_INVALID`). Non ancora:
   la password (anche dopo il QR), il codice per SMS o chiamata, l'accesso
   senza codice con i token salvati.
+- Più account: provati sulla Sharp con un solo account vero (schede, aggiunta
+  fino al QR dello spazio 1, numero già sulla TV che riporta a quell'account,
+  conferma d'uscita annullata). Non ancora: un secondo account, il cambio tra
+  due account, l'uscita con più account collegati.
 - La ripartenza con `restart_bot` (accesso della mini app scaduto) non è
   ancora stata provata. La verifica completa sì (bot appena resettato:
   `/start`, iscrizione ai canali, verifica, sblocco, partite), con la debug
@@ -315,8 +344,8 @@ Dalla 13.x upstream non usa più le stringhe come risorse Android: il plugin
 `org.telegram.build-app-plugin` (in `buildSrc`) impacchetta i
 `values*/strings.xml` della libreria e dell'app come asset `.pack` letti da
 `LocaleController`, e in release li scarta dalle risorse. Quindi:
-- la maggior parte dei testi è scritta direttamente nel codice; le poche
-  stringhe in `strings.xml` si leggono solo con `LocaleController.getString(...)`,
+- i testi sono scritti direttamente nel codice (oggi l'app non ha
+  `strings.xml`); se se ne aggiungono, si leggono solo con `LocaleController.getString(...)`,
   mai con `getString()`/`setText(R.string...)` di Android o
   `android:text="@string/..."` nei layout (lì solo `tools:text`)
 - R non transitivo: stringhe della libreria in `org.telegram.messenger.R`,

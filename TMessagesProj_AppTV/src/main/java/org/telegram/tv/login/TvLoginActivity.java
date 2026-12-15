@@ -19,6 +19,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
@@ -70,11 +71,15 @@ import java.util.HashMap;
  */
 public class TvLoginActivity extends Activity implements NotificationCenter.NotificationCenterDelegate {
 
-    private static final int ACCOUNT = 0;
+    /** The slot to log in (see Accounts); without it, the selected one. */
+    public static final String EXTRA_ACCOUNT = "account";
     private static final String TAG = "TvLogin";
     /** How often we check whether the phone has confirmed the currently displayed QR. */
     private static final long POLL_INTERVAL_MS = 2000L;
 
+    private int account;
+    /** Another account is already on the TV: this one is added (BACK goes back to the settings). */
+    private boolean addingAccount;
     private ImageView qrImageView;
     private TextView statusText;
     private Button refreshButton;
@@ -132,12 +137,17 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         // AUTH_RESTART and ends the session (AUTH_KEY_UNREGISTERED). The account is loaded first
         // (the library does it only when it creates ConnectionsManager): until then it looks
         // logged out.
-        UserConfig.getInstance(ACCOUNT).loadConfig();
-        if (UserConfig.getInstance(ACCOUNT).isClientActivated()) {
-            Log.w(TAG, "already logged in: no login token, going to the bot");
+        Accounts.loadAll();
+        account = getIntent().getIntExtra(EXTRA_ACCOUNT, UserConfig.selectedAccount);
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT) account = UserConfig.selectedAccount;
+        if (Accounts.isLoggedIn(account)) {
+            Log.w(TAG, "account " + account + " already logged in: no login token, going to the bot");
+            Accounts.select(account);
             navigateToMain();
             return;
         }
+        addingAccount = !Accounts.loggedIn().isEmpty();
+        Log.d(TAG, "login of account " + account + (addingAccount ? " (adding one)" : ""));
         setContentView(R.layout.activity_tv_login);
         qrImageView = findViewById(R.id.qr_image);
         statusText = findViewById(R.id.status_text);
@@ -145,7 +155,8 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         refreshButton.setOnClickListener(v -> onRefreshPressed());
 
         // Strings come from LocaleController, not from Android resources (see the layout).
-        this.<TextView>findViewById(R.id.tv_title).setText(LocaleController.getString(org.telegram.messenger.R.string.AuthAnotherClient));
+        this.<TextView>findViewById(R.id.tv_title).setText(addingAccount
+            ? "Aggiungi un account" : LocaleController.getString(org.telegram.messenger.R.string.AuthAnotherClient));
         this.<TextView>findViewById(R.id.login_steps).setText("1. Apri Telegram sul telefono\n"
             + "2. Vai in Impostazioni → Dispositivi\n"
             + "3. Tocca «Collega dispositivo desktop»\n"
@@ -155,7 +166,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         setUpPhoneLogin();
 
         // Fallback: if the session is authorized via a server push we may have missed
-        NotificationCenter.getInstance(ACCOUNT).addObserver(this, NotificationCenter.mainUserInfoChanged);
+        NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.mainUserInfoChanged);
 
         statusText.setText(LocaleController.getString(org.telegram.messenger.R.string.Loading));
         pollExportToken();
@@ -168,20 +179,21 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         // ConnectionsManager treats it as backgrounded and throttles/pauses the connection,
         // delaying our confirmation polling by many seconds. Same call the official
         // LoginActivity makes for its own not-yet-authenticated account.
-        ConnectionsManager.getInstance(ACCOUNT).setAppPaused(false, false);
+        ConnectionsManager.getInstance(account).setAppPaused(false, false);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        ConnectionsManager.getInstance(ACCOUNT).setAppPaused(true, false);
+        ConnectionsManager.getInstance(account).setAppPaused(true, false);
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.mainUserInfoChanged && !loginCompleted) {
-            if (UserConfig.getInstance(ACCOUNT).isClientActivated()) {
+            if (account == this.account && UserConfig.getInstance(account).isClientActivated()) {
                 Log.d(TAG, "mainUserInfoChanged: session active, navigating");
+                Accounts.select(account);
                 AndroidUtilities.runOnUIThread(this::navigateToMain);
             }
         }
@@ -200,12 +212,12 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         TLRPC.TL_auth_exportLoginToken req = new TLRPC.TL_auth_exportLoginToken();
         req.api_id = BuildVars.APP_ID;
         req.api_hash = BuildVars.APP_HASH;
-        req.except_ids = new ArrayList<>();
+        req.except_ids = Accounts.otherUserIds(account);
 
         pollCount++;
         Log.d(TAG, "exportLoginToken call #" + pollCount);
 
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) ->
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
                 if (destroyed || loginCompleted) return;
                 if (phoneStep != STEP_NONE && !(response instanceof TLRPC.TL_auth_loginTokenSuccess)) return;
@@ -294,9 +306,9 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         TLRPC.TL_auth_exportLoginToken req = new TLRPC.TL_auth_exportLoginToken();
         req.api_id = BuildVars.APP_ID;
         req.api_hash = BuildVars.APP_HASH;
-        req.except_ids = new ArrayList<>();
+        req.except_ids = Accounts.otherUserIds(account);
 
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) ->
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
                 if (destroyed || loginCompleted) return;
                 if (phoneStep != STEP_NONE && !(response instanceof TLRPC.TL_auth_loginTokenSuccess)) return;
@@ -387,37 +399,61 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         handler.removeCallbacksAndMessages(null);
         if (phoneInput != null) hideKeyboard();
 
+        int existing = Accounts.findUser(auth.user.id, account);
+        if (existing >= 0) {
+            // The account is already on the TV (except_ids should have prevented it): this new
+            // session is closed, and the TV uses the one it had.
+            Log.w(TAG, "account already on the TV, in slot " + existing + ": closing the new session");
+            final int slot = account;
+            ConnectionsManager.getInstance(slot).sendRequest(new TLRPC.TL_auth_logOut(),
+                (response, error) -> ConnectionsManager.getInstance(slot).cleanup(false),
+                ConnectionsManager.RequestFlagWithoutLogin);
+            useExistingAccount(existing);
+            return;
+        }
+
         Log.d(TAG, "onAuthSuccess: userId=" + auth.user.id
-            + ", dcId=" + ConnectionsManager.getInstance(ACCOUNT).getCurrentDatacenterId());
+            + ", dcId=" + ConnectionsManager.getInstance(account).getCurrentDatacenterId());
 
         // Save user FIRST so the session survives process death.
         // Do NOT call clearConfig() here — it wipes SharedPreferences synchronously
         // and the async re-save via doOnIdle may never fire before the process ends.
-        UserConfig.getInstance(ACCOUNT).setCurrentUser(auth.user);
-        UserConfig.getInstance(ACCOUNT).saveConfig(true);
+        UserConfig.getInstance(account).setCurrentUser(auth.user);
+        UserConfig.getInstance(account).saveConfig(true);
 
         // Then reset runtime state for the new account
-        ConnectionsManager.getInstance(ACCOUNT).setUserId(auth.user.id);
-        MessagesController.getInstance(ACCOUNT).cleanup();
-        MessagesStorage.getInstance(ACCOUNT).cleanup(true);
+        ConnectionsManager.getInstance(account).setUserId(auth.user.id);
+        MessagesController.getInstance(account).cleanup();
+        MessagesStorage.getInstance(account).cleanup(true);
 
         ArrayList<TLRPC.User> users = new ArrayList<>();
         users.add(auth.user);
-        MessagesStorage.getInstance(ACCOUNT).putUsersAndChats(users, null, true, true);
-        MessagesController.getInstance(ACCOUNT).putUser(auth.user, false);
-        ContactsController.getInstance(ACCOUNT).checkAppAccount();
-        ConnectionsManager.getInstance(ACCOUNT).updateDcSettings();
-        MessagesController.getInstance(ACCOUNT).checkPromoInfo(true);
-        MessagesController.getInstance(ACCOUNT).loadAppConfig();
-        MediaDataController.getInstance(ACCOUNT).loadStickersByEmojiOrName(
+        MessagesStorage.getInstance(account).putUsersAndChats(users, null, true, true);
+        MessagesController.getInstance(account).putUser(auth.user, false);
+        ContactsController.getInstance(account).checkAppAccount();
+        ConnectionsManager.getInstance(account).updateDcSettings();
+        MessagesController.getInstance(account).checkPromoInfo(true);
+        MessagesController.getInstance(account).loadAppConfig();
+        MediaDataController.getInstance(account).loadStickersByEmojiOrName(
             AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME, false, true);
         // As upstream: a later login with the phone number on this TV can then skip the code
         if (auth.future_auth_token != null) {
             AuthTokensHelper.saveLogInToken(auth);
         }
 
+        Accounts.select(account);
         Log.d(TAG, "onAuthSuccess: calling navigateToMain");
         navigateToMain();
+    }
+
+    /** The account is already on this TV: it becomes the one in use. */
+    private void useExistingAccount(int existing) {
+        Log.d(TAG, "account already on the TV, in slot " + existing);
+        Toast.makeText(this, "Questo account è già collegato alla TV: ora è quello in uso", Toast.LENGTH_LONG).show();
+        destroyed = true;
+        handler.removeCallbacksAndMessages(null);
+        Accounts.switchTo(this, existing);
+        finish();
     }
 
     private void navigateToMain() {
@@ -442,7 +478,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
 
         // Move the entire connection to the target DC. CM queues the subsequent
         // importLoginToken automatically until the DH key exchange completes.
-        ConnectionsManager.getInstance(ACCOUNT).setDefaultDatacenterId(migrate.dc_id);
+        ConnectionsManager.getInstance(account).setDefaultDatacenterId(migrate.dc_id);
         sendImportLoginToken(migrate);
     }
 
@@ -453,7 +489,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         TLRPC.TL_auth_importLoginToken req = new TLRPC.TL_auth_importLoginToken();
         req.token = migrate.token;
 
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) ->
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
                 if (destroyed || loginCompleted) return;
                 if (phoneStep != STEP_NONE && !(response instanceof TLRPC.TL_auth_loginTokenSuccess)) return;
@@ -615,7 +651,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
                 Log.d(TAG, "two-step password abandoned: new keys");
                 password = null;
                 phoneCodeHash = null;
-                ConnectionsManager.getInstance(ACCOUNT).cleanup(true);
+                ConnectionsManager.getInstance(account).cleanup(true);
                 if (passwordAfterQr) showQrScreen(); else showStep(STEP_PHONE);
                 break;
             default:
@@ -631,6 +667,11 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
             setMessage("Il numero è troppo corto: scrivilo con il prefisso, per esempio +39 333 123 4567.", true);
             return;
         }
+        int existing = Accounts.findPhone(digits, account);
+        if (existing >= 0) {
+            useExistingAccount(existing);
+            return;
+        }
         phoneNumber = digits;
         setBusy(true);
         setMessage("Invio del codice…", false);
@@ -644,9 +685,9 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         req.phone_number = digits;
         req.settings = settings;
         // As upstream's LoginActivity: a clean connection, without what the QR left pending
-        ConnectionsManager.getInstance(ACCOUNT).cleanup(false);
+        ConnectionsManager.getInstance(account).cleanup(false);
         Log.d(TAG, "sendCode");
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (destroyed || loginCompleted || phoneStep != STEP_PHONE) return;
             Log.d(TAG, "sendCode → " + describe(response, error));
             setBusy(false);
@@ -760,7 +801,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         req.phone_number = phoneNumber;
         req.phone_code_hash = phoneCodeHash;
         Log.d(TAG, "resendCode");
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (destroyed || loginCompleted || phoneStep != STEP_CODE) return;
             Log.d(TAG, "resendCode → " + describe(response, error));
             setBusy(false);
@@ -782,7 +823,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
         req.phone_number = phoneNumber;
         req.phone_code_hash = phoneCodeHash;
         phoneCodeHash = null;
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> {},
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {},
             ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
     }
 
@@ -810,7 +851,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
             req.flags |= 1;
         }
         Log.d(TAG, "signIn");
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (destroyed || loginCompleted || phoneStep != STEP_CODE) return;
             Log.d(TAG, "signIn → " + describe(response, error));
             setBusy(false);
@@ -856,7 +897,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
     private void loadPassword(boolean thenCheck) {
         setBusy(true);
         setMessage(thenCheck ? "Controllo della password…" : "Un attimo…", false);
-        ConnectionsManager.getInstance(ACCOUNT).sendRequest(new TL_account.getPassword(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        ConnectionsManager.getInstance(account).sendRequest(new TL_account.getPassword(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (destroyed || loginCompleted || phoneStep != STEP_PASSWORD) return;
             setBusy(false);
             if (response instanceof TL_account.Password) {
@@ -914,7 +955,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
                 TLRPC.TL_auth_checkPassword req = new TLRPC.TL_auth_checkPassword();
                 req.password = srp;
                 Log.d(TAG, "checkPassword");
-                ConnectionsManager.getInstance(ACCOUNT).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     if (destroyed || loginCompleted || phoneStep != STEP_PASSWORD) return;
                     Log.d(TAG, "checkPassword → " + describe(response, error));
                     setBusy(false);
@@ -1081,7 +1122,7 @@ public class TvLoginActivity extends Activity implements NotificationCenter.Noti
             BackInvokedRegistration.unregister(this, backCallback);
             backCallback = null;
         }
-        NotificationCenter.getInstance(ACCOUNT)
+        NotificationCenter.getInstance(account)
             .removeObserver(this, NotificationCenter.mainUserInfoChanged);
         Log.d(TAG, "onDestroy");
     }
