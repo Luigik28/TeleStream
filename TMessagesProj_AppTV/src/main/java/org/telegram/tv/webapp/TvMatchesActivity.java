@@ -21,6 +21,8 @@ import org.telegram.tv.activity.TvSettingsActivity;
 import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.MatchInfoLoader;
 import org.telegram.tv.ui.TeamLogoLoader;
+import org.telegram.tv.update.UpdateDialog;
+import org.telegram.tv.update.Updater;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -53,6 +55,11 @@ public class TvMatchesActivity extends TvWebAppActivity {
     private MatchInfoLoader matchInfo;
     /** On a phone: the video is on screen (landscape, no system bars, screen kept on). */
     private boolean phonePlayer;
+    /** The script's last state (boot, list, starting, player, error). */
+    private String scriptState = "";
+    private boolean updateCheckStarted;
+    /** A new version found while a match was playing: offered when the list is back. */
+    private Updater.Release pendingUpdate;
 
     public static Intent forLink(Context context, String botUsername, @Nullable String appName,
                                  @Nullable String startParam, String title) {
@@ -140,7 +147,9 @@ public class TvMatchesActivity extends TvWebAppActivity {
                 reopen(json.optBoolean("restart_bot"));
                 break;
             case "tv_state":
-                if (isPhone()) setPhonePlayer("player".equals(json.optString("state")) && "tv".equals(json.optString("mode")));
+                scriptState = json.optString("state");
+                if (isPhone()) setPhonePlayer("player".equals(scriptState) && "tv".equals(json.optString("mode")));
+                if ("list".equals(scriptState)) onListShown();
                 break;
             case "tv_play":
                 allowMediaPlayback();
@@ -148,6 +157,32 @@ public class TvMatchesActivity extends TvWebAppActivity {
             default:
                 break; // tv_log, tv_access_error: logged by the bridge
         }
+    }
+
+    /**
+     * New versions on GitHub (release builds, at most every 12 hours: see Updater): looked for
+     * when the list shows up, and offered there, never over a match.
+     */
+    private void onListShown() {
+        if (pendingUpdate != null) {
+            offerUpdate();
+            return;
+        }
+        if (updateCheckStarted || !Updater.autoCheckDue(this)) return;
+        updateCheckStarted = true;
+        Updater.check((newer, failed) -> {
+            if (failed) return; // offline: next time the app opens
+            Updater.markChecked(this);
+            if (newer == null || isFinishing() || isDestroyed()) return;
+            pendingUpdate = newer;
+            if ("list".equals(scriptState)) offerUpdate();
+        });
+    }
+
+    private void offerUpdate() {
+        Updater.Release release = pendingUpdate;
+        pendingUpdate = null;
+        if (release != null && !isFinishing() && !isDestroyed()) new UpdateDialog(this, release).show();
     }
 
     /** On a phone the video plays in landscape and full screen, with the screen kept on. */

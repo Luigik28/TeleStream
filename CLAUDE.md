@@ -152,6 +152,38 @@ Una sola APK: `ui/Device.isTv()` (modalità TV di `UiModeManager` o
   `onBackPressed` per il gesto indietro: serve l'`OnBackInvokedCallback`, che
   le schermate registrano già
 
+## Aggiornamenti (`update/`)
+L'app si aggiorna dalle release di GitHub (`Luigik28/TeleStream`): gli APK
+pubblicati sono firmati con la stessa chiave, quindi Android li installa
+sopra e account e impostazioni restano.
+- la versione dell'app è `Updater.VERSION`, il tag della release senza la
+  "v": `versionName` e `versionCode` sono quelli della libreria (13.4.6,
+  7421), uguali in ogni build. **Prima di pubblicare una release va
+  alzata**, il tag è "v" + `VERSION` e l'APK va tra gli asset. Con un
+  suffisso ("1.1.0-beta2") è una versione di prova e riceve anche le
+  pre-release; senza, solo le release stabili. Confronto: prima i numeri,
+  poi una versione senza suffisso viene dopo la stessa con il suffisso, e
+  nei suffissi i numeri contano come numeri (`beta10` > `beta9` > `beta`)
+- controllo: `api.github.com/repos/Luigik28/TeleStream/releases`, senza
+  chiave (60 richieste l'ora per IP). La release lo fa da sola in
+  `TvMatchesActivity` quando compare la lista, al massimo ogni 12 ore dopo
+  un controllo riuscito, e propone l'aggiornamento solo sulla lista, mai
+  durante una partita. In Impostazioni "Cerca aggiornamenti" (anche nella
+  debug, che verrebbe sostituita dall'APK pubblicato) e la versione in basso
+- `UpdateDialog`: la domanda ("Più tardi" / "Aggiorna"), il download con la
+  barra (in `cache/update/`; controlla dimensione, SHA-256 del `digest` che
+  GitHub dà per ogni asset e nome del pacchetto), poi l'installazione di
+  Android: `ACTION_VIEW` con `UpdateFileProvider` e il permesso
+  `REQUEST_INSTALL_PACKAGES`, che il manifest prima toglieva. L'Intent parte
+  dall'application context, perché `TvWebAppActivity.startActivity()`
+  fermerebbe gli Intent verso altre app
+- la prima volta Android chiede di consentire a TeleStream di installare
+  app. Sulla Sharp "Impostazioni" apre l'elenco di tutte le app (TeleStream
+  va cercata e attivata) e, tornando indietro, l'installazione si chiude:
+  per questo il dialogo resta aperto con "Installa". A installazione finita
+  la schermata di Android mostra `org.telegram.messenger.ApplicationLoaderImpl`
+  con l'icona generica al posto di TeleStream
+
 ## Mini app sulla TV (`webapp/`)
 `TvWebAppActivity` ospita il `BotWebViewContainer` della libreria
 (`ui/web`) e ne implementa il `Delegate`: se upstream cambia quell'interfaccia
@@ -296,6 +328,12 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   nasconde il banner, Pausa e Riprendi, "Tutte le partite"). Non ancora: la
   striscia "Cambia partita" (serve più di una partita in diretta), la
   verifica del bot sul telefono, l'errore d'accesso, un tablet.
+- Aggiornamenti: provati sulla Sharp con una debug che si credeva più
+  vecchia: controllo automatico sulla lista, dialogo, download, permesso
+  per le app sconosciute, installazione della 1.1.0-beta pubblicata sopra,
+  app riaperta con l'account ancora collegato; "Cerca aggiornamenti" con
+  l'ultima versione. Non ancora: un telefono, la release (R8), un download
+  interrotto o non valido.
 
 ## Libreria ridotta (`TMessagesProj_AppTV/slim/`)
 Quello che la TV non usa della libreria lo togliamo dalla build senza

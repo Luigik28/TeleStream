@@ -21,6 +21,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.ImageLocation;
@@ -33,6 +34,8 @@ import org.telegram.tv.login.TvLaunchActivity;
 import org.telegram.tv.login.TvLoginActivity;
 import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.TvStyle;
+import org.telegram.tv.update.UpdateDialog;
+import org.telegram.tv.update.Updater;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 
@@ -43,7 +46,8 @@ import java.util.ArrayList;
  * tiles with their photo: OK on the one in use opens its card (AccountInfoDialog), OK on another
  * makes it the one in use (the bot and the matches start again with it), and "Aggiungi account"
  * logs one more in, while Telegram allows it (see Accounts). Below: the card of the account in
- * use, and the logout, which leaves the other accounts on the TV and goes to the next one.
+ * use, the check for a new version on GitHub (see Updater), and the logout, which leaves the
+ * other accounts on the TV and goes to the next one. At the bottom the version of the app.
  *
  * On a phone (see Device) the same screen is touched: it scrolls, the tiles are smaller and
  * scroll sideways, the buttons are one under the other and there are no key hints.
@@ -58,6 +62,7 @@ public class TvSettingsActivity extends Activity {
     private int tileWidthDp;
     private LinearLayout tiles;
     private TextView countView;
+    private boolean checkingUpdates;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -167,6 +172,12 @@ public class TvSettingsActivity extends Activity {
         info.setOnClickListener(v -> showAccountInfo());
         actions.addView(info, new LinearLayout.LayoutParams(
             tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        Button update = TvStyle.pill(this, "Cerca aggiornamenti", R.drawable.ic_update, false);
+        update.setOnClickListener(v -> checkUpdates(update));
+        LinearLayout.LayoutParams updateLp = new LinearLayout.LayoutParams(
+            tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        if (tv) updateLp.leftMargin = dp(16); else updateLp.topMargin = dp(12);
+        actions.addView(update, updateLp);
         Button logout = TvStyle.pill(this, "Esci da questo account", R.drawable.ic_logout, true);
         logout.setOnClickListener(v -> confirmLogout());
         LinearLayout.LayoutParams logoutLp = new LinearLayout.LayoutParams(
@@ -177,6 +188,24 @@ public class TvSettingsActivity extends Activity {
             tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         actionsLp.topMargin = dp(tv ? 20 : 28);
         content.addView(actions, actionsLp);
+
+        TextView version = new TextView(this);
+        version.setText("TeleStream " + Updater.VERSION);
+        version.setTextColor(TvStyle.TEXT_3);
+        version.setTextSize(14f);
+        if (tv) {
+            FrameLayout.LayoutParams versionLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+            versionLp.rightMargin = dp(64);
+            versionLp.bottomMargin = dp(28);
+            root.addView(version, versionLp);
+        } else {
+            LinearLayout.LayoutParams versionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            versionLp.gravity = Gravity.CENTER_HORIZONTAL;
+            versionLp.topMargin = dp(24);
+            content.addView(version, versionLp);
+        }
 
         // Keys, as at the bottom of the matches screen
         LinearLayout footer = new LinearLayout(this);
@@ -197,6 +226,29 @@ public class TvSettingsActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             backInvokedCallback = BackInvokedRegistration.register(this, this::closeWithTransition);
         }
+    }
+
+    /** Asked by the user: also in a debug build, which the published APK would replace. */
+    private void checkUpdates(Button button) {
+        if (checkingUpdates) return;
+        checkingUpdates = true;
+        CharSequence text = button.getText();
+        button.setText("Controllo in corso…");
+        Updater.check((newer, failed) -> {
+            checkingUpdates = false;
+            if (isFinishing() || isDestroyed()) return;
+            button.setText(text);
+            if (failed) {
+                Toast.makeText(this, "Non riesco a controllare gli aggiornamenti: controlla la connessione", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Updater.markChecked(this);
+            if (newer != null) {
+                new UpdateDialog(this, newer).show();
+            } else {
+                Toast.makeText(this, "Hai già l'ultima versione (" + Updater.VERSION + ")", Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void buildTiles() {

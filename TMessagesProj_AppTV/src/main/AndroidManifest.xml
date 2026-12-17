@@ -15,7 +15,9 @@
          passcode unlock) plus a few verified unused in org.telegram.tv.* (clipboard,
          vibration, overlay windows, media library access — TeamLogoLoader caches in
          memory only, no disk/gallery access). Kept: INTERNET, network/wifi state, WAKE_LOCK,
-         MODIFY_AUDIO_SETTINGS (needed for video playback). -->
+         MODIFY_AUDIO_SETTINGS (needed for video playback), and REQUEST_INSTALL_PACKAGES, for
+         the updates from GitHub (org.telegram.tv.update): without it Android's installer
+         refuses the APK. -->
     <uses-permission android:name="android.permission.READ_CLIPBOARD" tools:node="remove" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
@@ -51,7 +53,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" tools:node="remove" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" tools:node="remove" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
     <uses-permission android:name="com.sec.android.provider.badge.permission.READ" tools:node="remove" />
@@ -234,6 +236,17 @@
         <service android:name="org.telegram.utils.twidget.WidgetEngineService" tools:node="remove" />
         <service android:name="org.telegram.utils.twidget.WidgetEngineService$Forked" tools:node="remove" />
         <activity android:name="org.telegram.ui.WidgetConformanceActivity" tools:node="remove" />
+
+        <!-- The APK of an update, for Android's installer (org.telegram.tv.update.Updater) -->
+        <provider
+            android:name="org.telegram.tv.update.UpdateFileProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
     </application>
 
