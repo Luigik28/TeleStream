@@ -79,7 +79,12 @@ fa al posto suo quello che farebbe l'utente.
    - risolve il bot e legge l'ultimo messaggio: se è il messaggio degli
      eventi di oggi apre subito le partite, altrimenti manda `/start`
    - messaggio "accesso richiesto" con i link dei canali come pulsanti:
-     iscrizione a quelli senza ✅, poi mute e archivio
+     iscrizione a quelli senza ✅, poi mute e archivio. Un canale che vuole
+     l'approvazione dà `INVITE_REQUEST_SENT`: la richiesta parte, l'app va
+     avanti e ricontrolla il link (`watchJoinRequest`, per circa 5 minuti,
+     anche dopo la chiusura di `TvMainActivity`); quando la richiesta è
+     accettata silenzia e archivia il canale. Se lo è più tardi, o l'app si
+     chiude prima, il canale resta con le notifiche e fuori dall'archivio
    - verifica: il bot chiede di aprire una mini app che vuole un telefono, poi
      di premere "🔒 SBLOCCA 🔒". L'app apre la mini app da sola in modalità
      auto-close (`webapp/TvWebAppActivity`, che si finge un telefono), la
@@ -276,7 +281,9 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   ancora stata provata. La verifica completa sì (bot appena resettato:
   `/start`, iscrizione ai canali, verifica, sblocco, partite), con la debug
   sulla Sharp. Un canale che vuole l'approvazione dà `INVITE_REQUEST_SENT`:
-  la richiesta parte e il bot la accetta
+  la richiesta parte e il bot la accetta, ma il canale restava con le
+  notifiche e fuori dall'archivio. Il controllo che dopo lo silenzia e lo
+  archivia non è ancora provato (serve un account non iscritto a quel canale)
 - Della libreria ridotta, sulla Sharp sono provati avvio, lista partite,
   riproduzione, impostazioni, logout, login con QR, uscita (con la release)
   e la verifica col bot (con la debug). Non ancora: chiamata in arrivo.

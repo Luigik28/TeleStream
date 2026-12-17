@@ -38,6 +38,9 @@ public final class BotSession {
     }
 
     private static final String TAG = "BotSession";
+    /** Waits before each check of a pending join request: about 5 minutes in all. */
+    private static final int[] JOIN_REQUEST_CHECKS_MS =
+        {2_000, 3_000, 5_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000};
 
     private final int account;
     private final String botUsername;
@@ -54,6 +57,8 @@ public final class BotSession {
     private String lastLoggedVersion = null;
     /** Send /start as soon as the bot is resolved, even if today's events are there. */
     private boolean startOnResolve = false;
+    /** Invite hashes of the join requests being watched, so each is watched once. */
+    private final java.util.Set<String> watchedRequests = new java.util.HashSet<>();
 
     public BotSession(int account, String botUsername, Listener listener) {
         this.account     = account;
@@ -348,6 +353,7 @@ public final class BotSession {
                 try {
                     if (error != null) {
                         android.util.Log.w(TAG, "importChatInvite error: " + error.text);
+                        if ("INVITE_REQUEST_SENT".equals(error.text)) watchJoinRequest(hash, 0);
                         once.run();
                         return;
                     }
@@ -364,6 +370,40 @@ public final class BotSession {
                 }
             })
         );
+    }
+
+    /**
+     * A channel that wants approval: importChatInvite only sends the request
+     * (INVITE_REQUEST_SENT) and the account joins when it's accepted, after the flow has moved
+     * on. Checks the invite now and then, about 5 minutes in all, and mutes and archives the
+     * channel once the account is in. Runs on even after TvMainActivity has closed; if the
+     * request is accepted later, or the app is closed first, the channel stays as it comes.
+     */
+    private void watchJoinRequest(String hash, int attempt) {
+        if (attempt == 0 && !watchedRequests.add(hash)) return;
+        if (attempt >= JOIN_REQUEST_CHECKS_MS.length) {
+            android.util.Log.w(TAG, "join request not accepted yet: channel not muted nor archived");
+            return;
+        }
+        handler.postDelayed(() -> {
+            TLRPC.TL_messages_checkChatInvite req = new TLRPC.TL_messages_checkChatInvite();
+            req.hash = hash;
+            ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (response instanceof TLRPC.TL_chatInviteAlready) {
+                        android.util.Log.d(TAG, "join request accepted");
+                        TLRPC.Chat chat = ((TLRPC.TL_chatInviteAlready) response).chat;
+                        MessagesController.getInstance(account).putChat(chat, false);
+                        muteAndArchive(account, chat, () -> {});
+                    } else if (response != null) {
+                        watchJoinRequest(hash, attempt + 1); // still waiting for approval
+                    } else {
+                        // Expired link, flood wait, account gone: stop asking.
+                        android.util.Log.w(TAG, "join request check: " + (error != null ? error.text : "no response"));
+                    }
+                })
+            );
+        }, JOIN_REQUEST_CHECKS_MS[attempt]);
     }
 
     // ─── Helpers ───────────────────────────────────────────────────────────────
