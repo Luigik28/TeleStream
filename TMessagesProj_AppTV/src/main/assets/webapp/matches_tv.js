@@ -446,6 +446,17 @@
     } catch (e) {}
   }
 
+  // Sound on the phone: the speaker button of the banner. For this session only (the page's
+  // player would remember it across days), and applied again to every new stream.
+  var muted = false;
+
+  function setMuted(m) {
+    muted = m;
+    var p = jw();
+    try { if (p && typeof p.setMute === 'function') p.setMute(m); } catch (e) {}
+    videos().forEach(function (v) { v.muted = m; });
+  }
+
   function togglePause() {
     var p = jw();
     if (p) {
@@ -594,6 +605,7 @@
   }
 
   function enterPlayer() {
+    if (touch) setMuted(muted);
     setState('player');
     enterFullscreen();
     // The player may still be laying itself out: make sure it ends up fullscreen.
@@ -1005,6 +1017,8 @@
   var ICON_POINTER = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3l14 7.5-6.2 1.6L16 19l-2.6 1.3-3.2-6.9L5 18z"/></svg>';
   var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+  var ICON_SOUND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>';
+  var ICON_MUTED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
   var ICON_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
   var ICON_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
 
@@ -1464,6 +1478,8 @@
       + '<div class="hintrow">'
       + (opts.zap ? '<span>Passo a questa partita…</span>'
         : touch ? '<div class="btn" data-action="pause">' + (userPaused ? ICON_PLAY + 'Riprendi' : ICON_PAUSE + 'Pausa') + '</div>'
+          + '<div class="btn icon" data-action="mute" title="' + (muted ? 'Riattiva audio' : 'Silenzia') + '">'
+          + (muted ? ICON_MUTED : ICON_SOUND) + '</div>'
           + (liveList.length > 1 ? '<div class="btn" data-action="strip">' + ICON_LIST + 'Cambia partita</div>' : '')
           + '<div class="btn" data-action="exit">' + ICON_BACK + 'Tutte le partite</div>'
         : '<span><span class="key">▲▼</span>Cambia partita</span><span><span class="key">OK</span>Elenco</span>'
@@ -1605,6 +1621,7 @@
     var action = el ? el.getAttribute('data-action') : null;
     if (state === 'player') {
       if (action === 'pause') { togglePause(); showBanner(5000); return; }
+      if (action === 'mute') { setMuted(!muted); showBanner(5000); return; }
       if (action === 'strip') { openStrip(); return; }
       if (action === 'exit') { exitPlayer(); return; }
       if (el && el.closest('.row')) { // a match of the strip

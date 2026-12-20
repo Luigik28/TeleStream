@@ -279,8 +279,12 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   pulsanti in alto solo icona sotto i 600 px, niente numeri né
   suggerimenti dei tasti), scorrimento nativo invece delle trasformazioni,
   nessun focus. I tocchi passano da `onTap`: scheda → `activate`, nel player
-  un tocco mostra o nasconde il banner con Pausa, Cambia partita (striscia
+  un tocco mostra o nasconde il banner con Pausa, l'audio (solo icona, per
+  non allungare il banner: silenzia e riattiva), Cambia partita (striscia
   scorrevole) e Tutte le partite; "Annulla" all'avvio, "Riprova" sull'errore.
+  Il silenzio vale per la sessione e si rimette a ogni streaming
+  (`setMuted`, con `setMute` di JW Player): JW Player da solo se lo
+  ricorderebbe anche nei giorni dopo. Sulla TV c'è il tasto del telecomando
   Tirando giù la lista dall'inizio si aggiorna, come con Aggiorna (`setUpPull`:
   scende un cerchio come in Android, che gira finché arriva la lista o
   scadono i 15 s). `<tv-ui>` prende i tocchi solo qui (sulla TV ha
@@ -377,7 +381,8 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   colonne), pagina originale e ritorno, impostazioni, info account,
   conferma d'uscita, aggiornamento tirando giù la lista, player (avvio,
   orizzontale senza barre e con lo schermo acceso, tocco che mostra e
-  nasconde il banner, Pausa e Riprendi, "Tutte le partite"). Non ancora: la
+  nasconde il banner, Pausa e Riprendi, "Tutte le partite", audio: silenzio,
+  cambio partita ancora in silenzio, audio riattivato). Non ancora: la
   striscia "Cambia partita" (serve più di una partita in diretta), la
   verifica del bot sul telefono, l'errore d'accesso, un tablet.
 - Aggiornamenti: provati sulla Sharp con una debug che si credeva più
