@@ -302,10 +302,47 @@ public final class BotSession {
         );
     }
 
+    /**
+     * Sends /start, after making sure the bot isn't blocked on this account: deleting the bot's
+     * chat in Telegram can also block it, and then /start never reaches the bot
+     * (YOU_BLOCKED_USER, which SendMessagesHelper doesn't report). Unblocked first, as
+     * Telegram's "Restart" button does.
+     */
     private void sendStart() {
         if (startSent) return;
         startSent = true;
         listener.onStatus("Invio /start…");
+        TLRPC.User bot = getBotUser();
+        if (bot == null) {
+            sendStartMessage();
+            return;
+        }
+        TLRPC.TL_users_getFullUser req = new TLRPC.TL_users_getFullUser();
+        req.id = MessagesController.getInstance(account).getInputUser(bot);
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
+            AndroidUtilities.runOnUIThread(() -> {
+                if (error != null) android.util.Log.w(TAG, "bot's profile: " + error.text + ", sending /start anyway");
+                TLRPC.UserFull full = response instanceof TLRPC.TL_users_userFull
+                    ? ((TLRPC.TL_users_userFull) response).full_user : null;
+                if (full == null || !full.blocked) {
+                    sendStartMessage();
+                    return;
+                }
+                android.util.Log.d(TAG, "the bot is blocked on this account: unblocking it");
+                listener.onStatus("Sblocco del bot…");
+                TLRPC.TL_contacts_unblock unblock = new TLRPC.TL_contacts_unblock();
+                unblock.id = botPeer;
+                ConnectionsManager.getInstance(account).sendRequest(unblock, (r, e) ->
+                    AndroidUtilities.runOnUIThread(() -> {
+                        android.util.Log.d(TAG, "unblock: " + (e == null ? "OK" : e.text));
+                        MessagesController.getInstance(account).blockePeers.delete(dialogId);
+                        listener.onStatus("In attesa del bot…");
+                        sendStartMessage();
+                    }));
+            }));
+    }
+
+    private void sendStartMessage() {
         SendMessagesHelper.getInstance(account).sendMessage(
             SendMessagesHelper.SendMessageParams.of(
                 "/start", dialogId, null, null, null, false, null, null, null, true, 0, 0, null, false));

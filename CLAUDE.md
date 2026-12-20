@@ -77,7 +77,14 @@ fa al posto suo quello che farebbe l'utente.
      ritagliato da un fotogramma della diretta, dove compare in alto a destra
 2. **Connessione al bot** — `TvMainActivity` con `bot/BotSession`:
    - risolve il bot e legge l'ultimo messaggio: se è il messaggio degli
-     eventi di oggi apre subito le partite, altrimenti manda `/start`
+     eventi di oggi apre subito le partite, altrimenti manda `/start` (anche
+     se la chat con il bot non c'è: un account che non l'ha mai usato, o che
+     l'ha eliminata)
+   - prima di `/start` controlla che il bot non sia bloccato sull'account
+     (`users.getFullUser`): eliminando la chat del bot, Telegram propone
+     anche di bloccarlo, e allora `/start` non arriva (`YOU_BLOCKED_USER`,
+     che `SendMessagesHelper` non segnala). Lo sblocca (`contacts.unblock`),
+     come il pulsante "Riavvia" di Telegram, poi manda `/start`
    - messaggio "accesso richiesto" con i link dei canali come pulsanti: per
      ognuno, anche con ✅, l'app controlla il link (`checkChatInvite`). Se
      l'account c'è già silenzia e archivia il canale, altrimenti si iscrive e
@@ -360,7 +367,9 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - La ripartenza con `restart_bot` (accesso della mini app scaduto) non è
   ancora stata provata. La verifica completa sì (bot appena resettato:
   `/start`, iscrizione ai canali, verifica, sblocco, partite), con la debug
-  sulla Sharp. Canali, provati sulla Sharp dopo averli lasciati tutti: tutti
+  sulla Sharp. Da zero, con la chat del bot eliminata e il bot bloccato:
+  sblocco, `/start`, canali, verifica e partite in 20 s, sulla Sharp. Non
+  ancora: un account che non ha mai usato il bot. Canali, provati sulla Sharp dopo averli lasciati tutti: tutti
   e 5 vogliono l'approvazione. Il bot ne ha accettati 4 in pochi secondi e la
   1.1.0 li ha silenziati e archiviati (stesso controllo, ora in
   `JoinRequests`); con la debug i canali già con ✅ silenziati e archiviati,
