@@ -149,7 +149,8 @@ fa al posto suo quello che farebbe l'utente.
    `inputUserSelf`)
 
 Package `org.telegram.tv` in `TMessagesProj_AppTV/src/main/java`; inoltre
-`org.telegram.messenger.ApplicationLoaderImpl` (application id per la libreria).
+`org.telegram.messenger.ApplicationLoaderImpl` (application id per la libreria,
+e all'avvio `LogCleanup`).
 
 ## Sul telefono
 Una sola APK: `ui/Device.isTv()` (modalità TV di `UiModeManager` o
@@ -258,6 +259,15 @@ o il comportamento del contenitore, qui va adeguato.
   (`FileLog.dumpResponseAndRequest`, tag `MTProto`) scrive ogni richiesta per
   intero, con initData, numero e codice: i log della debug non vanno
   condivisi. Nella release no (`DEBUG_PRIVATE_VERSION` è false)
+- i file di log della libreria (`logs/` nella cartella esterna dell'app:
+  due a ogni avvio della debug, più i dump della memoria) la libreria non
+  li cancella mai: sulla Sharp erano arrivati a 178 MB in tre settimane.
+  `LogCleanup`, all'avvio, nella debug tiene gli ultimi 3 giorni e nella
+  release, che non scrive log, cancella quelli lasciati da una debug. I dump
+  della memoria (`*_heap.hprof`, 43 MB) li cancella sempre: nella debug li
+  scrive l'`ANRDetector` della libreria quando il thread principale resta
+  fermo 5 s, e sulla Sharp, al primo avvio dopo un'installazione, il dump
+  stesso blocca l'app per 17 s e Android la chiude per ANR
 
 ### Interfaccia delle partite (`assets/webapp/matches_tv.js`)
 La mini app è di terzi (cherrytelegram.app/telegram-app/app-free) e può
