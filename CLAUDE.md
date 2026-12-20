@@ -104,9 +104,17 @@ fa al posto suo quello che farebbe l'utente.
    - verifica: il bot chiede di aprire una mini app che vuole un telefono, poi
      di premere "🔒 SBLOCCA 🔒". L'app apre la mini app da sola in modalità
      auto-close (`webapp/TvWebAppActivity`, che si finge un telefono), la
-     chiude appena caricata e preme il pulsante callback. Al massimo 2 volte
-     per sessione, una per versione del messaggio; oltre, mostra il messaggio
-     del bot con i suoi pulsanti e decide l'utente
+     chiude appena caricata e preme il pulsante callback. Tutto da sola: il
+     messaggio della verifica non si mostra mai all'utente. Il bot manda più
+     versioni del messaggio in pochi secondi, anche fuori ordine: le più
+     vecchie si ignorano, quelle che arrivano con la mini app aperta (o in
+     apertura) non la riaprono, e alla chiusura si preme il pulsante della
+     più recente. La verifica di una versione aspetta che i suoi canali siano
+     a posto. Se dopo lo sblocco il bot in 10 s non passa agli eventi né
+     manda una versione nuova, la verifica si ripete. Al massimo 4 aperture
+     per sessione; oltre, "Verifica non riuscita" con "Riprova", che riparte
+     da capo. Le risposte del bot ai pulsanti premuti dall'app (per esempio
+     "Prima devi unirti ai canali") vanno solo nel log
    - il bot modifica il messaggio in "📌 EVENTI IN PROGRAMMA" con il pulsante
      "📺 WEB APP": `TvMainActivity` apre `webapp/TvMatchesActivity` e si
      chiude, così BACK dalle partite esce dall'app
@@ -334,7 +342,12 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   `JoinRequests`); con la debug i canali già con ✅ silenziati e archiviati,
   la richiesta del quinto salvata, e la chat dell'admin di un canale trovata
   all'avvio tra le ultime chat e archiviata. Non ancora: una chat di admin
-  che scrive con l'app aperta, una richiesta accettata a un avvio successivo
+  che scrive con l'app aperta, una richiesta accettata a un avvio successivo.
+  Verifica senza il messaggio del bot: provata con due `/start` di fila
+  (due versioni, una fuori ordine): una sola apertura, la versione vecchia
+  ignorata, sblocco e partite. Quel giorno, dopo molte prove, Telegram ha
+  fatto aspettare i controlli dei link fino a 26 s. Non ancora: la verifica
+  ripetuta dopo lo sblocco senza risposta, "Verifica non riuscita"
 - Della libreria ridotta, sulla Sharp sono provati avvio, lista partite,
   riproduzione, impostazioni, logout, login con QR, uscita (con la release)
   e la verifica col bot (con la debug). Non ancora: chiamata in arrivo.

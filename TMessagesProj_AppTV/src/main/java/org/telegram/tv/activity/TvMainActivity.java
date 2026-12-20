@@ -32,9 +32,7 @@ import org.telegram.tv.webapp.TvMatchesActivity;
 import org.telegram.tv.webapp.TvWebAppActivity;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Talks to the bot until the matches are unlocked, then opens {@link TvMatchesActivity} and
@@ -43,8 +41,9 @@ import java.util.Set;
  * {@link BotSession} sends /start and joins, mutes and archives the channels the bot asks for.
  * The bot's verification mini app is opened and closed by itself ({@link TvWebAppActivity} in
  * auto-close mode), then its unlock button ("🔒 SBLOCCA 🔒") is pressed; the bot answers with
- * the events message, whose matches mini app is what the TV shows. If the bot asks for
- * something else, its message and buttons are shown here for the user.
+ * the events message, whose matches mini app is what the TV shows. The verification is never
+ * left to the user: if it keeps failing, a "Riprova" restarts it. If the bot asks for something
+ * else, its message and buttons are shown here for the user.
  */
 public class TvMainActivity extends Activity
         implements NotificationCenter.NotificationCenterDelegate, BotSession.Listener {
@@ -56,8 +55,10 @@ public class TvMainActivity extends Activity
     private static final String BOT_USERNAME = "CherryStreaming_cbot";
 
     private static final int REQUEST_WEB_APP = 1001;
-    /** Automatic verification runs per bot message version, at most this many per session. */
-    private static final int MAX_AUTO_VERIFY = 2;
+    /** Times the verification mini app is opened by itself, per session. */
+    private static final int MAX_AUTO_VERIFY = 4;
+    /** After pressing the unlock button: if the bot hasn't moved on by then, verify again. */
+    private static final long UNLOCK_TIMEOUT_MS = 10_000;
     private static final long NO_ANSWER_TIMEOUT_MS = 90_000;
     private static final long POLL_INTERVAL_MS = 3_000;
 
@@ -87,8 +88,10 @@ public class TvMainActivity extends Activity
         }
     };
 
-    private final Set<String> autoVerified = new HashSet<>();
     private int autoVerifyCount;
+    /** Verification mini app about to open (it waits a moment for newer message versions). */
+    private Runnable pendingVerify;
+    private final Runnable unlockTimeout = this::onUnlockTimeout;
     private String shownBotMessageKey;
     private MessageObject shownBotMessage;
     private List<MessageParser.BotAction> shownBotActions;
@@ -142,7 +145,6 @@ public class TvMainActivity extends Activity
         if (BuildConfig.DEBUG && keyCode == KeyEvent.KEYCODE_MENU) {
             // Debug only: send /start again to replay the whole bot flow (verification etc.).
             android.util.Log.d(TAG, "debug: forcing /start");
-            autoVerified.clear();
             autoVerifyCount = 0;
             shownBotMessageKey = null;
             session.forceStart();
@@ -199,6 +201,7 @@ public class TvMainActivity extends Activity
         retryButton = makeButton("Riprova");
         retryButton.setVisibility(View.GONE);
         retryButton.setOnClickListener(v -> {
+            autoVerifyCount = 0;
             hideBotPanel();
             showProgress("Connessione…", null);
             session.restart();
@@ -370,13 +373,18 @@ public class TvMainActivity extends Activity
     public void onBotActions(MessageObject msg, List<MessageParser.BotAction> actions) {
         String key = msg.getId() + ":" + msg.messageOwner.edit_date;
         if (key.equals(shownBotMessageKey)) return; // polling re-delivers the same version
+        if (shownBotMessage != null && msg.getId() < shownBotMessage.getId()) {
+            // An older version whose channels took longer to check: the newer one counts.
+            android.util.Log.d(TAG, "bot actions of an older message (" + key + "): ignored");
+            return;
+        }
         shownBotMessageKey = key;
         shownBotMessage = msg;
         shownBotActions = actions;
         handler.removeCallbacks(noAnswerTimeout);
         android.util.Log.d(TAG, "bot actions: " + actions.size() + " (msg " + key + ")");
-        if (startAutoVerify(msg, actions, key)) {
-            showProgress("Verifica in corso…", "Apertura della pagina di verifica del bot");
+        if (isVerification(msg, actions)) {
+            verify();
         } else {
             showBotPanel(msg, actions);
         }
@@ -405,23 +413,66 @@ public class TvMainActivity extends Activity
 
     /**
      * "Access required" message with a mini app (the bot's verification link) and a callback
-     * ("🔒 SBLOCCA 🔒"): open the mini app by itself in auto-close mode; when it closes,
-     * onActivityResult presses the callback. Only once per message version, and at most
-     * MAX_AUTO_VERIFY times per session: if the bot still isn't satisfied, its message and
-     * buttons are shown to the user.
+     * ("🔒 SBLOCCA 🔒"). Handled by itself, never shown to the user: the mini app opens in
+     * auto-close mode, and when it closes onActivityResult presses the callback.
      */
-    private boolean startAutoVerify(MessageObject msg, List<MessageParser.BotAction> actions, String key) {
-        if (webAppSourceMessage != null) return false; // a mini app is already open
-        if (!MessageParser.isAccessRequiredMessage(msg) || MessageParser.isEventsMessage(msg)) return false;
-        MessageParser.BotAction app = MessageParser.findMiniApp(actions);
-        if (app == null || MessageParser.findRefresh(actions) == null) return false;
-        if (autoVerifyCount >= MAX_AUTO_VERIFY || !autoVerified.add(key)) return false;
+    private static boolean isVerification(MessageObject msg, List<MessageParser.BotAction> actions) {
+        return MessageParser.isAccessRequiredMessage(msg) && !MessageParser.isEventsMessage(msg)
+            && MessageParser.findMiniApp(actions) != null && MessageParser.findRefresh(actions) != null;
+    }
+
+    /** A verification message (or a new version of it) arrived. */
+    private void verify() {
+        if (webAppSourceMessage != null || pendingVerify != null) {
+            // The bot sends several versions in a few seconds: the mini app is (about to be)
+            // open, and its closing presses the unlock button of the newest one.
+            android.util.Log.d(TAG, "new version while verifying: unlocked after the mini app");
+            return;
+        }
+        startVerification();
+    }
+
+    /** Opens the verification mini app by itself, at most MAX_AUTO_VERIFY times per session. */
+    private void startVerification() {
+        handler.removeCallbacks(unlockTimeout);
+        if (autoVerifyCount >= MAX_AUTO_VERIFY) {
+            showVerificationFailed();
+            return;
+        }
         autoVerifyCount++;
-        android.util.Log.d(TAG, "auto-verify #" + autoVerifyCount + ": \"" + app.text + "\"");
-        handler.postDelayed(() -> {
-            if (!isFinishing() && webAppSourceMessage == null) openMiniApp(msg, app, true);
-        }, 800);
-        return true;
+        android.util.Log.d(TAG, "auto-verify #" + autoVerifyCount);
+        showProgress("Verifica in corso…", "Apertura della pagina di verifica del bot");
+        pendingVerify = () -> {
+            pendingVerify = null;
+            if (isFinishing() || webAppSourceMessage != null || shownBotActions == null) return;
+            MessageParser.BotAction app = MessageParser.findMiniApp(shownBotActions);
+            if (app == null) return;
+            android.util.Log.d(TAG, "opening the verification: \"" + app.text + "\"");
+            openMiniApp(shownBotMessage, app, true);
+        };
+        handler.postDelayed(pendingVerify, 800);
+    }
+
+    /** Unlock pressed, but the bot neither unlocked nor asked again: verify once more. */
+    private void onUnlockTimeout() {
+        if (matchesOpened || isFinishing() || webAppSourceMessage != null || pendingVerify != null) return;
+        if (shownBotMessage == null || shownBotActions == null
+                || !isVerification(shownBotMessage, shownBotActions)) return;
+        android.util.Log.d(TAG, "the bot didn't unlock in " + UNLOCK_TIMEOUT_MS / 1000 + " s: verifying again");
+        startVerification();
+    }
+
+    /** The bot never unlocked: "Riprova" starts over (bot, channels, verification). */
+    private void showVerificationFailed() {
+        android.util.Log.w(TAG, "auto-verify: the bot didn't unlock after " + autoVerifyCount + " tries");
+        cancelDots();
+        spinner.setVisibility(View.GONE);
+        botPanel.setVisibility(View.GONE);
+        statusText.setText("Verifica non riuscita");
+        detailText.setText("Il bot non ha sbloccato le partite. Riprova tra qualche minuto.");
+        detailText.setVisibility(View.VISIBLE);
+        retryButton.setVisibility(View.VISIBLE);
+        retryButton.requestFocus();
     }
 
     private void openMiniApp(MessageObject msg, MessageParser.BotAction action, boolean autoClose) {
@@ -453,16 +504,23 @@ public class TvMainActivity extends Activity
             return;
         }
         // Mini app closed (by itself in auto mode, or with BACK): as the bot asks, check again
-        // — press its unlock/refresh button ("🔒 SBLOCCA 🔒") once.
-        if (source != null && shownBotMessage != null && source.getId() == shownBotMessage.getId()
-                && shownBotActions != null && MessageParser.findMiniApp(shownBotActions) != null) {
+        // — press its unlock/refresh button ("🔒 SBLOCCA 🔒") once. On the message shown, also
+        // if it isn't the one the mini app came from: the bot can send a new version of its
+        // access request while the mini app is open (it does after a repeated /start), and the
+        // verification counts for the account, not for the message.
+        boolean sameRequest = source != null && shownBotMessage != null
+            && (source.getId() == shownBotMessage.getId()
+                || MessageParser.isAccessRequiredMessage(shownBotMessage));
+        if (sameRequest && shownBotActions != null && MessageParser.findMiniApp(shownBotActions) != null) {
             MessageParser.BotAction refresh = MessageParser.findRefresh(shownBotActions);
             if (refresh != null) {
                 android.util.Log.d(TAG, "mini app closed (loaded="
                     + (data != null && data.getBooleanExtra(TvWebAppActivity.RESULT_LOADED, true))
                     + ") → pressing \"" + refresh.text + "\"");
-                if (botPanel.getVisibility() != View.VISIBLE) showProgress("Sblocco in corso…", null);
-                pressCallback(shownBotMessage, refresh);
+                showProgress("Sblocco in corso…", null);
+                pressCallback(shownBotMessage, refresh, false);
+                handler.removeCallbacks(unlockTimeout);
+                handler.postDelayed(unlockTimeout, UNLOCK_TIMEOUT_MS);
                 return;
             }
         }
@@ -524,7 +582,7 @@ public class TvMainActivity extends Activity
                 openMiniApp(msg, action, false);
                 break;
             case CALLBACK:
-                pressCallback(msg, action);
+                pressCallback(msg, action, true);
                 break;
             default:
                 openUrl(action.url);
@@ -544,9 +602,10 @@ public class TvMainActivity extends Activity
         toast("Link non apribile su " + Device.thisDevice(this) + ":\n" + url);
     }
 
-    private void pressCallback(MessageObject msg, MessageParser.BotAction action) {
+    /** @param showAnswer show the bot's answer (only when the user pressed the button) */
+    private void pressCallback(MessageObject msg, MessageParser.BotAction action, boolean showAnswer) {
         session.pressCallback(msg, action.data, answer -> {
-            if (answer != null && !answer.isEmpty()) toast(answer);
+            if (showAnswer && answer != null && !answer.isEmpty()) toast(answer);
         });
     }
 
