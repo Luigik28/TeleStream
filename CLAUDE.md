@@ -287,12 +287,32 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   `pointer-events:none`). Striscia, banner e toast nascosti (opacità 0) hanno
   `pointer-events:none`: la striscia chiusa copriva metà del video e i
   pulsanti del banner
+- errore di decodifica all'avvio (`MEDIA_ERR_DECODE` sul video della
+  pagina): può essere lo streaming (una partita, magari per poco) o il
+  decoder video del dispositivo bloccato fino a un riavvio. Sulla Sharp,
+  accesa da 8 giorni, il driver non partiva più (`MI_VIDEO_Start Failed`
+  nel log di sistema) con nessuna partita, anche riaprendo l'app; il
+  riavvio l'ha sistemata. Dalla pagina i due casi sono uguali, quindi lo
+  script ferma la pagina e manda `tv_decode_error`; dopo 3,5 s (il tempo
+  di rilasciare il decoder) `webapp/DecoderCheck` avvia da solo il decoder
+  H.264 con un fotogramma generato nel codice (grigio, 1280x720, come gli
+  streaming) e risponde con `__tvDecoderCheck`:
+  - `failed` (errore del decoder due volte di fila): schermata "La TV (Il
+    telefono) non riesce più a riprodurre video" con l'invito a staccarla
+    dalla corrente, perché lo standby del telecomando non la riavvia (la
+    Sharp era accesa da 8 giorni). OK torna alla lista
+  - `works` o `unsure` (decoder occupato, nessun fotogramma in tempo): la
+    partita si riprova una volta; al secondo errore "Questa partita non si
+    riesce a riprodurre"
+  - circa 8 s invece dei 30 di "Lo streaming non parte", che resta per gli
+    altri casi (rete, canale spento); senza risposta in 20 s, quello
 - protocollo:
   - JS → nativo: `tv_mode`, `tv_state` (stato e modalità, a ogni
     `setState`), `tv_logo`, `tv_games`, `tv_toast`, `tv_settings`,
-    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_log`
+    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_decode_error`, `tv_log`
   - nativo → JS: `window.__tvKey(nome, repeat)` (true se il tasto è stato
-    usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`, `__tvGames(dati)`
+    usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`, `__tvGames(dati)`,
+    `__tvDecoderCheck(risultato)`
   - i nomi dei tasti li assegna `TvMatchesActivity.keyName()`
 - accesso rifiutato (`START_PARAM_EXPIRED`, `INITDATA_EXPIRED`,
   `INITDATA_MISSING`…): `tv_reopen` torna a `TvMainActivity`, con
@@ -366,6 +386,13 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   app riaperta con l'account ancora collegato; "Cerca aggiornamenti" con
   l'ultima versione. Non ancora: un telefono, la release (R8), un download
   interrotto o non valido.
+- Errore di decodifica: provato sulla Sharp con errori finti lanciati dalla
+  pagina (DevTools): la prova del decoder decodifica il fotogramma sul chip
+  della TV (`OMX.MS.AVC.Decoder`), la partita riprovata parte; due errori
+  danno il messaggio sulla partita; la risposta `failed` (finta) mostra la
+  schermata del riavvio e OK torna alla lista. Non ancora: la prova del
+  decoder con il decoder davvero bloccato (non si riproduce a comando: si
+  vedrà dal log `DecoderCheck` la prossima volta), un telefono, la Sony.
 
 ## Libreria ridotta (`TMessagesProj_AppTV/slim/`)
 Quello che la TV non usa della libreria lo togliamo dalla build senza
@@ -541,8 +568,9 @@ sviluppatore (IP attuali, possono cambiare):
 | Sony BRAVIA (BRAVIA_BF1) | 192.168.1.74 | 12 (API 31) |
 | Sharp AQUOS (AQUOS_TVE21F) | 192.168.1.191 | 14 (API 34) |
 
-In comune: WebView 158, solo armeabi-v7a (32 bit), schermo 4K ma 1920x1080
-a densità 320 per le app (la pagina della mini app vede 960x540 px CSS).
+In comune: WebView 158 (la Sharp 159 dal 18/12/2026), solo armeabi-v7a
+(32 bit), schermo 4K ma 1920x1080 a densità 320 per le app (la pagina della
+mini app vede 960x540 px CSS).
 Quindi la variante arm64-v8a delle librerie native non è provata su
 nessuna TV di test.
 
@@ -567,7 +595,7 @@ vede come `unauthorized`. Dopo l'install il primo `am start` a volte non
 porta l'app in primo piano: ripeterlo. Dopo l'`adb connect` la TV compare
 anche nel selettore dei dispositivi di Android Studio.
 
-- log: `adb logcat -s TvMain BotSession JoinRequests TvWebApp TeamLogoLoader MatchInfoLoader`
+- log: `adb logcat -s TvMain BotSession JoinRequests TvWebApp DecoderCheck TeamLogoLoader MatchInfoLoader`
 - tasti: `adb shell input keyevent DPAD_UP|DPAD_CENTER|BACK|MENU|…`
 - schermate: `adb exec-out screencap -p > file.png`. Sulla Sharp questo dà un
   file non valido (il sistema scrive una riga di testo prima del PNG): lì

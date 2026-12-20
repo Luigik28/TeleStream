@@ -60,6 +60,7 @@ public class TvMatchesActivity extends TvWebAppActivity {
     private boolean updateCheckStarted;
     /** A new version found while a match was playing: offered when the list is back. */
     private Updater.Release pendingUpdate;
+    private boolean decoderCheckRunning;
 
     public static Intent forLink(Context context, String botUsername, @Nullable String appName,
                                  @Nullable String startParam, String title) {
@@ -154,6 +155,9 @@ public class TvMatchesActivity extends TvWebAppActivity {
             case "tv_play":
                 allowMediaPlayback();
                 break;
+            case "tv_decode_error":
+                checkDecoder();
+                break;
             default:
                 break; // tv_log, tv_access_error: logged by the bridge
         }
@@ -194,6 +198,21 @@ public class TvMatchesActivity extends TvWebAppActivity {
         Device.setImmersive(this, player);
         if (player) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /**
+     * The page's player couldn't decode the stream: is it the stream, or the device's decoder?
+     * {@link DecoderCheck} answers the script ({@code __tvDecoderCheck}: works, failed, unsure).
+     */
+    private void checkDecoder() {
+        if (decoderCheckRunning) return;
+        decoderCheckRunning = true;
+        getWindow().getDecorView().postDelayed(() -> DecoderCheck.run(result -> {
+            decoderCheckRunning = false;
+            if (isDestroyed()) return;
+            String name = result.name().toLowerCase(java.util.Locale.ROOT);
+            runJs("window.__tvDecoderCheck&&__tvDecoderCheck('" + name + "')", null);
+        }), DecoderCheck.RELEASE_DELAY_MS);
     }
 
     /**

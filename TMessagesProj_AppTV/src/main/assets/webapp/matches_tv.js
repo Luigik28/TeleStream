@@ -463,12 +463,15 @@
 
   // ─── Playback ────────────────────────────────────────────────────────────────
 
-  function play(ev) {
+  /** @param retry tried again after a decode error (see onDecodeError) */
+  function play(ev, retry) {
     if (!ev) return;
     if (!ev.live) {
       toast(ev.date ? 'Non è ancora iniziata: ' + startsText(ev) : 'Non è ancora iniziata');
       return;
     }
+    decodeCheck = null;
+    if (!retry) decodeRetried = null;
     var token = ++playToken;
     current = ev;
     userPaused = false;
@@ -496,6 +499,16 @@
     btn.click();
     (function check() {
       if (token !== playToken || state !== 'starting') return;
+      if (decodeCheck && decodeCheck.token === token) {
+        // The app is checking its decoder (see onDecodeError): wait for it, within reason.
+        if (Date.now() - decodeCheck.at > DECODER_CHECK_TIMEOUT_MS) {
+          decodeCheck = null;
+          startFailed('Lo streaming non parte. Riprova tra poco.');
+          return;
+        }
+        setTimeout(check, 300);
+        return;
+      }
       var elapsed = Date.now() - clickedAt;
       var fresh = streamInfo && streamInfo.at >= clickedAt;
       if (fresh && streamInfo.unavailable) {
@@ -521,6 +534,63 @@
     current = null;
     setState('list');
     toast(message, 6000);
+  }
+
+  // ─── Decode errors ───────────────────────────────────────────────────────────
+  // The page's player can't decode the stream. Either the stream (one match, maybe briefly) or
+  // the device's video decoder, stuck until a restart (seen on the Sharp after days on: every
+  // match failed, nothing else helped). The page can't tell them apart, so the app checks its
+  // decoder on its own (tv_decode_error → __tvDecoderCheck): only if that fails too the
+  // device is to be restarted; otherwise the match is tried once more.
+  var DECODER_CHECK_TIMEOUT_MS = 20000;
+  var decodeCheck = null;   // { token, ev, at }: the app is checking its decoder
+  var decodeRetried = null; // key of the match already tried again after a decode error
+
+  document.addEventListener('error', function (e) {
+    var v = e.target;
+    if (!v || v.tagName !== 'VIDEO' || isOurs(v) || !v.error || v.error.code !== 3) return; // 3: MEDIA_ERR_DECODE
+    onDecodeError(v.error.message || '');
+  }, true); // media errors don't bubble
+
+  function onDecodeError(message) {
+    if (state !== 'starting' || !current || decodeCheck) return;
+    log('decode error (' + message + '): the app checks its decoder');
+    decodeCheck = { token: playToken, ev: current, at: Date.now() };
+    stopPage(); // frees the decoder for the check
+    post('tv_decode_error', { message: message });
+  }
+
+  /** The app's answer: 'works', 'failed' (the device's decoder is stuck) or 'unsure'. */
+  window.__tvDecoderCheck = function (result) {
+    var c = decodeCheck;
+    decodeCheck = null;
+    if (!c || c.token !== playToken || state !== 'starting') return;
+    if (result === 'failed') { decoderStuck(); return; }
+    if (decodeRetried !== c.ev.key) {
+      decodeRetried = c.ev.key;
+      log('decoder check: ' + result + ', trying the match again');
+      play(c.ev, true);
+      return;
+    }
+    startFailed('Questa partita non si riesce a riprodurre. Riprova tra poco o scegli un\'altra partita.');
+  };
+
+  function decoderStuck() {
+    log('decoder check failed: the device needs a restart');
+    playToken++;
+    current = null;
+    errorInfo = touch
+      ? { kind: 'decoder', icon: '📱', title: 'Il telefono non riesce più a riprodurre video',
+          text: 'Riavvialo e riprova.' }
+      : { kind: 'decoder', icon: '📺', title: 'La TV non riesce più a riprodurre video',
+          text: 'Riavviala: staccala dalla corrente per qualche secondo, poi riaccendila. Spegnerla con il telecomando non basta.' };
+    setState('error');
+  }
+
+  /** From the decoder's error screen. */
+  function backToList() {
+    errorInfo = null;
+    setState('list');
   }
 
   function enterPlayer() {
@@ -965,7 +1035,7 @@
       + '  <div class="screen bg center" data-screen="starting"><div class="spinner"></div><div class="big" data-start-title></div>'
       + '    <div class="sub" data-start-sub></div>'
       + '    <div class="btn touch-only start-cancel" data-action="cancel">Annulla</div></div>'
-      + '  <div class="screen bg center" data-screen="error"><div class="err-icon">🔒</div><div class="big" data-err-title></div>'
+      + '  <div class="screen bg center" data-screen="error"><div class="err-icon" data-err-icon>🔒</div><div class="big" data-err-title></div>'
       + '    <div class="sub" data-err-text></div><div class="sub err-next" data-err-next></div></div>'
       + '  <div class="screen player" data-screen="player">'
       + '    <div class="paused" data-paused>⏸  In pausa</div>'
@@ -975,7 +1045,7 @@
       + '  <div class="toast" data-toast></div>'
       + '</div>';
     ui = shadow;
-    ['boot-text', 'summary', 'chips', 'content', 'clock', 'start-title', 'start-sub', 'err-title', 'err-text', 'err-next',
+    ['boot-text', 'summary', 'chips', 'content', 'clock', 'start-title', 'start-sub', 'err-icon', 'err-title', 'err-text', 'err-next',
       'paused', 'banner', 'strip', 'row', 'toast', 'refresh', 'scroller', 'ptr'].forEach(function (k) {
       els[k] = shadow.querySelector('[data-' + k + ']');
     });
@@ -1026,8 +1096,14 @@
   }
 
   function renderError() {
+    els['err-icon'].textContent = errorInfo && errorInfo.icon || '🔒';
     els['err-title'].textContent = errorInfo ? errorInfo.title : 'Errore';
     els['err-text'].textContent = errorInfo ? errorInfo.text : '';
+    if (errorInfo && errorInfo.kind === 'decoder') {
+      els['err-next'].innerHTML = touch ? '<div class="btn" data-action="list">Torna alle partite</div>'
+        : '<span class="key">OK</span>Torna alle partite<span class="sep"></span><span class="key">BACK</span>Esci';
+      return;
+    }
     var what = errorInfo && errorInfo.restartBot ? 'Nuova verifica' : 'Riapri le partite';
     els['err-next'].innerHTML = errorInfo && errorInfo.auto
       ? '<div class="spinner small"></div>' + (errorInfo.restartBot ? 'Nuova verifica in corso…' : 'Riapertura in corso…')
@@ -1543,6 +1619,7 @@
       return;
     }
     if (action === 'reopen') { reopen(); return; }
+    if (action === 'list') { backToList(); return; }
     if (action === 'cancel') { exitPlayer(); return; }
     if (el && state === 'list') activate(el);
   }
@@ -1567,7 +1644,10 @@
       return key !== 'back';
     }
     if (state === 'error') {
-      if (key === 'ok' && !repeat) { reopen(); return true; }
+      if (key === 'ok' && !repeat) {
+        if (errorInfo && errorInfo.kind === 'decoder') backToList(); else reopen();
+        return true;
+      }
       if (key === 'menu') { clearTimeout(reopenTimer); setMode('pointer'); return true; }
       return key !== 'back';
     }
