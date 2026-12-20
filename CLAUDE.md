@@ -78,13 +78,29 @@ fa al posto suo quello che farebbe l'utente.
 2. **Connessione al bot** — `TvMainActivity` con `bot/BotSession`:
    - risolve il bot e legge l'ultimo messaggio: se è il messaggio degli
      eventi di oggi apre subito le partite, altrimenti manda `/start`
-   - messaggio "accesso richiesto" con i link dei canali come pulsanti:
-     iscrizione a quelli senza ✅, poi mute e archivio. Un canale che vuole
-     l'approvazione dà `INVITE_REQUEST_SENT`: la richiesta parte, l'app va
-     avanti e ricontrolla il link (`watchJoinRequest`, per circa 5 minuti,
-     anche dopo la chiusura di `TvMainActivity`); quando la richiesta è
-     accettata silenzia e archivia il canale. Se lo è più tardi, o l'app si
-     chiude prima, il canale resta con le notifiche e fuori dall'archivio
+   - messaggio "accesso richiesto" con i link dei canali come pulsanti: per
+     ognuno, anche con ✅, l'app controlla il link (`checkChatInvite`). Se
+     l'account c'è già silenzia e archivia il canale, altrimenti si iscrive e
+     poi silenzia e archivia. Il ✅ del bot non basta: resta anche dopo che il
+     canale è stato lasciato, e compare già quando la richiesta d'iscrizione
+     è partita. Ogni link si controlla una volta per sessione, mai due volte
+     insieme: il bot manda più versioni del messaggio in pochi secondi, con
+     gli stessi canali, e Telegram fa aspettare (anche minuti) i controlli e
+     le richieste ripetute dello stesso link
+   - canali che vogliono l'approvazione (`INVITE_REQUEST_SENT`) e chat dei
+     loro admin: `bot/JoinRequests`, uno per account, che continua anche dopo
+     la chiusura di `TvMainActivity`. Le richieste restano salvate finché
+     sono accettate (dimenticate dopo una settimana): controllate per circa 5
+     minuti dopo l'invio e poi a ogni avvio; appena accettate il canale viene
+     silenziato e archiviato. Nelle 24 ore dopo l'invio non si rimandano
+   - gli admin di quei canali possono scrivere a chi chiede di entrare, e lo
+     fanno per spam. Telegram segna quelle chat con il titolo del canale
+     (`request_chat_title` di `messages.getPeerSettings`: la barra "amministra
+     X, un canale a cui hai richiesto l'accesso"). L'app le silenzia e le
+     archivia: quelle che scrivono nei 10 minuti dopo un'iscrizione, con l'app
+     aperta, e, agli avvii nella settimana dopo un'iscrizione, i bot tra le
+     ultime 100 chat. Le chat con le persone le guarda solo in quei 10
+     minuti, quando arriva un messaggio
    - verifica: il bot chiede di aprire una mini app che vuole un telefono, poi
      di premere "🔒 SBLOCCA 🔒". L'app apre la mini app da sola in modalità
      auto-close (`webapp/TvWebAppActivity`, che si finge un telefono), la
@@ -312,10 +328,13 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
 - La ripartenza con `restart_bot` (accesso della mini app scaduto) non è
   ancora stata provata. La verifica completa sì (bot appena resettato:
   `/start`, iscrizione ai canali, verifica, sblocco, partite), con la debug
-  sulla Sharp. Un canale che vuole l'approvazione dà `INVITE_REQUEST_SENT`:
-  la richiesta parte e il bot la accetta, ma il canale restava con le
-  notifiche e fuori dall'archivio. Il controllo che dopo lo silenzia e lo
-  archivia non è ancora provato (serve un account non iscritto a quel canale)
+  sulla Sharp. Canali, provati sulla Sharp dopo averli lasciati tutti: tutti
+  e 5 vogliono l'approvazione. Il bot ne ha accettati 4 in pochi secondi e la
+  1.1.0 li ha silenziati e archiviati (stesso controllo, ora in
+  `JoinRequests`); con la debug i canali già con ✅ silenziati e archiviati,
+  la richiesta del quinto salvata, e la chat dell'admin di un canale trovata
+  all'avvio tra le ultime chat e archiviata. Non ancora: una chat di admin
+  che scrive con l'app aperta, una richiesta accettata a un avvio successivo
 - Della libreria ridotta, sulla Sharp sono provati avvio, lista partite,
   riproduzione, impostazioni, logout, login con QR, uscita (con la release)
   e la verifica col bot (con la debug). Non ancora: chiamata in arrivo.
@@ -535,7 +554,7 @@ vede come `unauthorized`. Dopo l'install il primo `am start` a volte non
 porta l'app in primo piano: ripeterlo. Dopo l'`adb connect` la TV compare
 anche nel selettore dei dispositivi di Android Studio.
 
-- log: `adb logcat -s TvMain BotSession TvWebApp TeamLogoLoader MatchInfoLoader`
+- log: `adb logcat -s TvMain BotSession JoinRequests TvWebApp TeamLogoLoader MatchInfoLoader`
 - tasti: `adb shell input keyevent DPAD_UP|DPAD_CENTER|BACK|MENU|…`
 - schermate: `adb exec-out screencap -p > file.png`. Sulla Sharp questo dà un
   file non valido (il sistema scrive una riga di testo prima del PNG): lì
@@ -556,4 +575,5 @@ anche nel selettore dei dispositivi di Android Studio.
   da `adb shell pidof org.telegram.messenger.tv`), poi `chrome://inspect`
   sul Mac o un client CDP su `localhost:9222`
 - in debug, MENU sulla schermata di connessione rimanda `/start` al bot
-  (rifà tutta la verifica)
+  (rifà tutta la verifica). Anche durante "Connessione…": parte appena il
+  bot è trovato, quindi basta premerlo subito dopo l'avvio

@@ -210,8 +210,9 @@ public final class MessageParser {
     // ─── Content extraction ────────────────────────────────────────────────────
 
     /**
-     * Returns the list of non-verified (no ✅) invite links from the inline keyboard of an
-     * access-required message.
+     * Returns the invite links from the inline keyboard of an access-required message, also
+     * the ones the bot marks ✅ (already joined): the mark can be old (channel left since) or
+     * the channel joined without being muted and archived (join request accepted later).
      */
     public static List<String> extractChannelUrlsFromMarkup(MessageObject msg) {
         List<String> urls = new ArrayList<>();
@@ -220,7 +221,7 @@ public final class MessageParser {
             for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
                 if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeUrl) {
                     String url = ((TL_keyboard.TL_inlineButtonTypeUrl) btn.type).url;
-                    if (isInviteLink(url) && !btn.text.contains("✅")) {
+                    if (isInviteLink(url)) {
                         urls.add(url);
                     }
                 }

@@ -6,7 +6,6 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_keyboard;
 
 import java.util.ArrayList;
@@ -38,9 +37,6 @@ public final class BotSession {
     }
 
     private static final String TAG = "BotSession";
-    /** Waits before each check of a pending join request: about 5 minutes in all. */
-    private static final int[] JOIN_REQUEST_CHECKS_MS =
-        {2_000, 3_000, 5_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000};
 
     private final int account;
     private final String botUsername;
@@ -52,18 +48,32 @@ public final class BotSession {
     private boolean startSent = false;
     private TLRPC.InputPeer botPeer = null;
     private int lastSeenMessageId = 0;
-    /** id:edit_date of the access-required message whose channels were last joined. */
-    private String processedAccessVersion = null;
+    /** Versions ("id:edit_date") of access messages whose channels were handled. */
+    private final java.util.Set<String> processedAccessVersions = new java.util.HashSet<>();
+    /** Versions whose channels are being handled right now. */
+    private final java.util.Set<String> accessInProgress = new java.util.HashSet<>();
+    /**
+     * Invites already handled in this session (joined, or join request out): the bot's message
+     * versions list the same channels, and Telegram makes repeated checks of a link wait.
+     */
+    private final java.util.Set<String> invitesHandled = new java.util.HashSet<>();
     private String lastLoggedVersion = null;
     /** Send /start as soon as the bot is resolved, even if today's events are there. */
     private boolean startOnResolve = false;
-    /** Invite hashes of the join requests being watched, so each is watched once. */
-    private final java.util.Set<String> watchedRequests = new java.util.HashSet<>();
+    /** Join requests and the chats of channel admins: they outlive this session. */
+    private final JoinRequests joinRequests;
+    /**
+     * Invite hashes being checked or joined. The bot can send a new version of its message
+     * while the channels of the previous one are still being joined: without this the same
+     * invite would be sent again, and Telegram makes repeated requests wait minutes.
+     */
+    private final java.util.Set<String> invitesInFlight = new java.util.HashSet<>();
 
     public BotSession(int account, String botUsername, Listener listener) {
         this.account     = account;
         this.botUsername = botUsername;
         this.listener    = listener;
+        this.joinRequests = JoinRequests.get(account);
     }
 
     // ─── Public API ────────────────────────────────────────────────────────────
@@ -88,16 +98,23 @@ public final class BotSession {
         dialogId          = 0;
         botPeer           = null;
         lastSeenMessageId = 0;
-        processedAccessVersion = null;
+        processedAccessVersions.clear();
+        accessInProgress.clear();
+        invitesHandled.clear();
         listener.onStatus("Connessione…");
         resolveBot();
     }
 
-    /** Sends /start again even if today's events are already there: restarts the bot flow. */
+    /**
+     * Sends /start again even if today's events are already there: restarts the bot flow.
+     * Before the bot is resolved, sends it as soon as it is.
+     */
     public void forceStart() {
-        if (dialogId == 0) return;
+        if (dialogId == 0) { startOnResolve = true; return; }
         startSent = false;
-        processedAccessVersion = null;
+        processedAccessVersions.clear();
+        accessInProgress.clear();
+        invitesHandled.clear();
         sendStart();
         listener.onWaitingForBot();
     }
@@ -143,10 +160,15 @@ public final class BotSession {
         if (MessageParser.isAccessRequiredMessage(msg)) {
             List<String> urls = MessageParser.extractChannelUrlsFromMarkup(msg);
             String version = msg.messageOwner.id + ":" + msg.messageOwner.edit_date;
-            if (!urls.isEmpty() && !version.equals(processedAccessVersion)) {
-                processedAccessVersion = version;
+            // Once per version: the bot's versions can arrive out of order, and polling
+            // re-reads the latest one. While its channels are being handled, the verification
+            // waits: the bot doesn't unlock before the joins.
+            if (!urls.isEmpty() && accessInProgress.contains(version)) return true;
+            if (!urls.isEmpty() && processedAccessVersions.add(version)) {
                 android.util.Log.d(TAG, "access required — " + urls.size() + " canali");
+                accessInProgress.add(version);
                 processChannelsSequentially(urls, 0, () -> {
+                    accessInProgress.remove(version);
                     listener.onChannelsProcessed();
                     if (!actions.isEmpty()) listener.onBotActions(msg, actions);
                 });
@@ -223,6 +245,7 @@ public final class BotSession {
                     peer.user_id     = dialogId;
                     peer.access_hash = botUser != null ? botUser.access_hash : 0;
                     botPeer = peer;
+                    joinRequests.onSessionStart(dialogId);
                     if (startOnResolve) {
                         startOnResolve = false;
                         android.util.Log.d(TAG, "restarting the bot flow — sending /start");
@@ -250,6 +273,7 @@ public final class BotSession {
                     if (!msgs.isEmpty()) lastMsg = msgs.get(0);
                 }
                 lastSeenMessageId = lastMsg != null ? lastMsg.id : 0;
+                if (startSent) return; // /start went out meanwhile (debug MENU): wait for the bot
 
                 if (lastMsg == null || !isToday(lastMsg.date)) {
                     android.util.Log.d(TAG, "no message today — sending /start");
@@ -310,11 +334,24 @@ public final class BotSession {
     private void processOneChannel(String url, Runnable onDone) {
         String hash = MessageParser.extractInviteHash(url);
         if (hash == null) { onDone.run(); return; }
+        if (invitesHandled.contains(hash)) {
+            android.util.Log.d(TAG, "invite already handled in this session: skipped");
+            onDone.run();
+            return;
+        }
+        if (!invitesInFlight.add(hash)) {
+            android.util.Log.d(TAG, "invite already being handled: skipped");
+            onDone.run();
+            return;
+        }
+        // Leaves the set when Telegram answers, not at the timeout: an answer can come
+        // minutes later (flood wait), and until then the invite isn't sent again.
+        Runnable answered = () -> invitesInFlight.remove(hash);
 
         AtomicBoolean done = new AtomicBoolean(false);
         Runnable once = () -> { if (done.compareAndSet(false, true)) onDone.run(); };
         handler.postDelayed(() -> {
-            if (!done.get()) { android.util.Log.w(TAG, "checkChatInvite timeout"); once.run(); }
+            if (!done.get()) { android.util.Log.w(TAG, "channel: no answer in 15 s, going on"); once.run(); }
         }, 15000);
 
         TLRPC.TL_messages_checkChatInvite req = new TLRPC.TL_messages_checkChatInvite();
@@ -323,44 +360,63 @@ public final class BotSession {
             AndroidUtilities.runOnUIThread(() -> {
                 try {
                     if (response instanceof TLRPC.TL_chatInviteAlready) {
+                        answered.run();
+                        invitesHandled.add(hash);
+                        joinRequests.joined(hash);
                         TLRPC.Chat chat = ((TLRPC.TL_chatInviteAlready) response).chat;
                         MessagesController.getInstance(account).putChat(chat, false);
-                        muteAndArchive(account, chat, once);
+                        JoinRequests.muteAndArchive(account, JoinRequests.inputPeer(chat), "channel " + chat.title, once);
+                    } else if (response != null && joinRequests.recentlyRequested(hash)) {
+                        answered.run();
+                        invitesHandled.add(hash);
+                        android.util.Log.d(TAG, "join request already sent, still waiting for approval");
+                        once.run();
                     } else if (response != null) {
-                        joinChannel(hash, once);
+                        joinChannel(hash, once, answered);
                     } else {
+                        answered.run();
                         once.run();
                     }
                 } catch (Exception e) {
                     android.util.Log.e(TAG, "checkChatInvite crash", e);
+                    answered.run();
                     once.run();
                 }
             })
         );
     }
 
-    private void joinChannel(String hash, Runnable onDone) {
+    private void joinChannel(String hash, Runnable onDone, Runnable answered) {
         AtomicBoolean done = new AtomicBoolean(false);
         Runnable once = () -> { if (done.compareAndSet(false, true)) onDone.run(); };
         handler.postDelayed(() -> {
             if (!done.get()) { android.util.Log.w(TAG, "importChatInvite timeout"); once.run(); }
         }, 15000);
 
+        joinRequests.expectAdminChats();
         TLRPC.TL_messages_importChatInvite req = new TLRPC.TL_messages_importChatInvite();
         req.hash = hash;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
             AndroidUtilities.runOnUIThread(() -> {
+                answered.run();
                 try {
                     if (error != null) {
                         android.util.Log.w(TAG, "importChatInvite error: " + error.text);
-                        if ("INVITE_REQUEST_SENT".equals(error.text)) watchJoinRequest(hash, 0);
+                        // The channel wants approval: the request is out, JoinRequests mutes
+                        // and archives the channel once it's accepted.
+                        if ("INVITE_REQUEST_SENT".equals(error.text)) {
+                            invitesHandled.add(hash);
+                            joinRequests.requestSent(hash);
+                        }
                         once.run();
                         return;
                     }
+                    invitesHandled.add(hash);
+                    joinRequests.joined(hash);
                     TLRPC.Chat chat = extractChatFromUpdates((TLRPC.Updates) response);
                     if (chat != null) {
                         MessagesController.getInstance(account).putChat(chat, false);
-                        muteAndArchive(account, chat, once);
+                        JoinRequests.muteAndArchive(account, JoinRequests.inputPeer(chat), "channel " + chat.title, once);
                     } else {
                         once.run();
                     }
@@ -370,79 +426,6 @@ public final class BotSession {
                 }
             })
         );
-    }
-
-    /**
-     * A channel that wants approval: importChatInvite only sends the request
-     * (INVITE_REQUEST_SENT) and the account joins when it's accepted, after the flow has moved
-     * on. Checks the invite now and then, about 5 minutes in all, and mutes and archives the
-     * channel once the account is in. Runs on even after TvMainActivity has closed; if the
-     * request is accepted later, or the app is closed first, the channel stays as it comes.
-     */
-    private void watchJoinRequest(String hash, int attempt) {
-        if (attempt == 0 && !watchedRequests.add(hash)) return;
-        if (attempt >= JOIN_REQUEST_CHECKS_MS.length) {
-            android.util.Log.w(TAG, "join request not accepted yet: channel not muted nor archived");
-            return;
-        }
-        handler.postDelayed(() -> {
-            TLRPC.TL_messages_checkChatInvite req = new TLRPC.TL_messages_checkChatInvite();
-            req.hash = hash;
-            ConnectionsManager.getInstance(account).sendRequest(req, (response, error) ->
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (response instanceof TLRPC.TL_chatInviteAlready) {
-                        android.util.Log.d(TAG, "join request accepted");
-                        TLRPC.Chat chat = ((TLRPC.TL_chatInviteAlready) response).chat;
-                        MessagesController.getInstance(account).putChat(chat, false);
-                        muteAndArchive(account, chat, () -> {});
-                    } else if (response != null) {
-                        watchJoinRequest(hash, attempt + 1); // still waiting for approval
-                    } else {
-                        // Expired link, flood wait, account gone: stop asking.
-                        android.util.Log.w(TAG, "join request check: " + (error != null ? error.text : "no response"));
-                    }
-                })
-            );
-        }, JOIN_REQUEST_CHECKS_MS[attempt]);
-    }
-
-    // ─── Helpers ───────────────────────────────────────────────────────────────
-
-    private static void muteAndArchive(int account, TLRPC.Chat chat, Runnable onDone) {
-        TL_account.updateNotifySettings muteReq = new TL_account.updateNotifySettings();
-        TLRPC.TL_inputNotifyPeer inp = new TLRPC.TL_inputNotifyPeer();
-        inp.peer = chatToInputPeer(chat);
-        muteReq.peer = inp;
-        TLRPC.TL_inputPeerNotifySettings ns = new TLRPC.TL_inputPeerNotifySettings();
-        ns.flags |= 4; // mute_until field is present
-        ns.mute_until = Integer.MAX_VALUE;
-        muteReq.settings = ns;
-
-        ConnectionsManager.getInstance(account).sendRequest(muteReq, (r, e) -> {
-            TLRPC.TL_folders_editPeerFolders archiveReq = new TLRPC.TL_folders_editPeerFolders();
-            TLRPC.TL_inputFolderPeer fp = new TLRPC.TL_inputFolderPeer();
-            fp.peer = chatToInputPeer(chat);
-            fp.folder_id = 1;
-            archiveReq.folder_peers.add(fp);
-            ConnectionsManager.getInstance(account).sendRequest(archiveReq, (response, error) ->
-                AndroidUtilities.runOnUIThread(() -> {
-                    android.util.Log.d(TAG, "archive: " + (error != null ? error.text : "OK"));
-                    onDone.run();
-                })
-            );
-        });
-    }
-
-    private static TLRPC.InputPeer chatToInputPeer(TLRPC.Chat chat) {
-        if (chat instanceof TLRPC.TL_channel || chat instanceof TLRPC.TL_channelForbidden) {
-            TLRPC.TL_inputPeerChannel p = new TLRPC.TL_inputPeerChannel();
-            p.channel_id  = chat.id;
-            p.access_hash = chat.access_hash;
-            return p;
-        }
-        TLRPC.TL_inputPeerChat p = new TLRPC.TL_inputPeerChat();
-        p.chat_id = chat.id;
-        return p;
     }
 
     /**
