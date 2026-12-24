@@ -29,6 +29,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.tv.R;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tv.Preferences;
 import org.telegram.tv.login.Accounts;
 import org.telegram.tv.login.TvLaunchActivity;
 import org.telegram.tv.login.TvLoginActivity;
@@ -47,7 +48,8 @@ import java.util.ArrayList;
  * makes it the one in use (the bot and the matches start again with it), and "Aggiungi account"
  * logs one more in, while Telegram allows it (see Accounts). Below: the card of the account in
  * use, the check for a new version on GitHub (see Updater), and the logout, which leaves the
- * other accounts on the TV and goes to the next one. At the bottom the version of the app.
+ * other accounts on the TV and goes to the next one. At the top right whether the matches show
+ * their score, and what went wrong lately (ProblemsDialog). At the bottom the version of the app.
  *
  * On a phone (see Device) the same screen is touched: it scrolls, the tiles are smaller and
  * scroll sideways, the buttons are one under the other and there are no key hints.
@@ -191,17 +193,27 @@ public class TvSettingsActivity extends Activity {
 
         Button problems = TvStyle.pill(this, "Info problemi", R.drawable.ic_info, false);
         problems.setOnClickListener(v -> new ProblemsDialog(this).show());
+        FrameLayout scores = scoresToggle();
         if (tv) {
             // At the top right: the row of buttons has no room left
-            FrameLayout.LayoutParams problemsLp = new FrameLayout.LayoutParams(
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.addView(scores, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+            LinearLayout.LayoutParams problemsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52));
+            problemsLp.leftMargin = dp(16);
+            top.addView(problems, problemsLp);
+            FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(52), Gravity.TOP | Gravity.END);
-            problemsLp.topMargin = dp(40);
-            problemsLp.rightMargin = dp(64);
-            root.addView(problems, problemsLp);
+            topLp.topMargin = dp(40);
+            topLp.rightMargin = dp(64);
+            root.addView(top, topLp);
         } else {
+            LinearLayout.LayoutParams scoresLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+            scoresLp.topMargin = dp(12);
+            actions.addView(scores, 1, scoresLp); // after the account's info
             LinearLayout.LayoutParams problemsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
             problemsLp.topMargin = dp(12);
-            actions.addView(problems, 2, problemsLp); // before the logout
+            actions.addView(problems, 3, problemsLp); // before the logout
         }
 
         TextView version = new TextView(this);
@@ -241,6 +253,35 @@ public class TvSettingsActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             backInvokedCallback = BackInvokedRegistration.register(this, this::closeWithTransition);
         }
+    }
+
+    /**
+     * "Nascondi risultati" or "Mostra risultati": two buttons in the same place, one at a time,
+     * as each has its own icon. The matches screen reads the choice when it's back (onResume).
+     */
+    private FrameLayout scoresToggle() {
+        FrameLayout box = new FrameLayout(this);
+        Button hide = TvStyle.pill(this, "Nascondi risultati", R.drawable.ic_hide, false);
+        Button show = TvStyle.pill(this, "Mostra risultati", R.drawable.ic_show, false);
+        boolean hidden = Preferences.hideScores(this);
+        hide.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        show.setVisibility(hidden ? View.VISIBLE : View.GONE);
+        hide.setOnClickListener(v -> setScoresHidden(true, hide, show));
+        show.setOnClickListener(v -> setScoresHidden(false, show, hide));
+        for (Button button : new Button[]{hide, show}) {
+            box.addView(button, new FrameLayout.LayoutParams(
+                tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, dp(52), Gravity.END));
+        }
+        return box;
+    }
+
+    private void setScoresHidden(boolean hidden, Button pressed, Button other) {
+        Preferences.setHideScores(this, hidden);
+        other.setVisibility(View.VISIBLE);
+        if (pressed.isFocused()) other.requestFocus(); // before the pressed one goes away with it
+        pressed.setVisibility(View.GONE);
+        Toast.makeText(this, hidden ? "I risultati non si vedono più, i minuti sì"
+            : "I risultati si vedono di nuovo", Toast.LENGTH_SHORT).show();
     }
 
     /** Asked by the user: also in a debug build, which the published APK would replace. */

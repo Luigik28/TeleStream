@@ -165,7 +165,7 @@ public class UpdateDialog extends Dialog {
             return;
         }
         titleView.setText("Installazione");
-        messageView.setText("TeleStream si chiude da solo: riaprilo tra qualche secondo.");
+        messageView.setText("TeleStream si chiude da solo: riaprilo tra circa mezzo minuto.");
         bar.setVisibility(View.GONE);
         setButtons("Chiudi", null, null);
         SilentUpdate.installNow(activity, apk, new SilentUpdate.Listener() {

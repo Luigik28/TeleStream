@@ -21,6 +21,7 @@ import org.telegram.tv.activity.TvSettingsActivity;
 import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.MatchInfoLoader;
 import org.telegram.tv.ui.TeamLogoLoader;
+import org.telegram.tv.Preferences;
 import org.telegram.tv.Problems;
 import org.telegram.tv.update.SilentUpdate;
 import org.telegram.tv.update.UpdateDialog;
@@ -90,6 +91,16 @@ public class TvMatchesActivity extends TvWebAppActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        applyHideScores(); // maybe just changed in the settings
+    }
+
+    private void applyHideScores() {
+        runJs("window.__tvHideScores&&__tvHideScores(" + Preferences.hideScores(this) + ")", null);
+    }
+
+    @Override
     protected boolean isTvLayout() {
         return true;
     }
@@ -133,6 +144,7 @@ public class TvMatchesActivity extends TvWebAppActivity {
         switch (type) {
             case "tv_mode":
                 tvUiSeen = true;
+                applyHideScores(); // the script has just started, or the page was loaded again
                 tvKeys = "tv".equals(json.optString("mode"));
                 setPointerEnabled(!tvKeys);
                 break;

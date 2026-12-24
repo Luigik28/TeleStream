@@ -9,6 +9,8 @@ import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import org.telegram.messenger.BuildVars;
+
 import java.util.Collections;
 import java.util.Locale;
 
@@ -32,6 +34,18 @@ final class PhoneSpoof {
     private static final int PHONE_SDK = 34;
 
     private PhoneSpoof() {}
+
+    /**
+     * The container's user agent has the APK's version, which is TeleStream's: the page gets the
+     * one of the Telegram it's made from. Also on a phone.
+     */
+    static void useTelegramVersion(WebView webView) {
+        WebSettings settings = webView.getSettings();
+        String ua = settings.getUserAgentString();
+        if (ua == null) return;
+        settings.setUserAgentString(ua.replaceAll("Telegram-Android/[^ ]+",
+            "Telegram-Android/" + BuildVars.BUILD_VERSION_STRING));
+    }
 
     static void apply(WebView webView) {
         WebSettings settings = webView.getSettings();

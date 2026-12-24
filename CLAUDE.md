@@ -138,7 +138,10 @@ fa al posto suo quello che farebbe l'utente.
    `activity/TvSettingsActivity`: in alto gli account della TV come schede
    con la foto (OK su quello in uso apre l'info, su un altro lo rende in uso,
    "Aggiungi account" finché Telegram lo permette), sotto "Info account" ed
-   "Esci da questo account" (conferma in `activity/ConfirmDialog`). Colori e
+   "Esci da questo account" (conferma in `activity/ConfirmDialog`). "Nascondi
+   risultati" / "Mostra risultati" toglie i punteggi da schede e banner, non i
+   minuti (`Preferences`, vale per il dispositivo; allo script arriva con
+   `__tvHideScores` in `onResume` e quando parte). Colori e
    pulsanti in comune in `ui/TvStyle`, come la schermata delle partite (i
    pulsanti diventano bianchi col focus). Le foto degli altri account si
    scaricano con la loro connessione (`ImageReceiver.setCurrentAccount`).
@@ -200,10 +203,12 @@ Una sola APK: `ui/Device.isTv()` (modalità TV di `UiModeManager` o
 L'app si aggiorna dalle release di GitHub (`Luigik28/TeleStream`): gli APK
 pubblicati sono firmati con la stessa chiave, quindi Android li installa
 sopra e account e impostazioni restano.
-- la versione dell'app è `Updater.VERSION`, il tag della release senza la
-  "v": `versionName` e `versionCode` sono quelli della libreria (13.4.6,
-  7421), uguali in ogni build. **Prima di pubblicare una release va
-  alzata**, il tag è "v" + `VERSION` e l'APK va tra gli asset. Con un
+- la versione dell'app è `versionName` in `TMessagesProj_AppTV/build.gradle`
+  (nel codice `Updater.VERSION`), il tag della release senza la "v".
+  `versionCode` resta quello della libreria (7421), uguale in ogni build. La
+  libreria manda `versionName` a Telegram, che lo mostra tra i dispositivi;
+  al sito del bot arriva invece la versione di Telegram (`PhoneSpoof`).
+  **Prima di pubblicare una release va alzata**, il tag è "v" + `VERSION` e l'APK va tra gli asset. Con un
   suffisso ("1.1.0-beta2") è una versione di prova e riceve anche le
   pre-release; senza, solo le release stabili. Una versione con il
   suffisso vale come prova anche se la release è stata pubblicata senza

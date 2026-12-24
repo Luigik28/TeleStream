@@ -791,6 +791,7 @@
   var scores = {};     // event key → { s1, s2, text, at }, s1 being the title's first team
   var gamesAsked = {}; // matches not live already asked about (they're only asked for their logos)
   var logoTrying = {};
+  var hideScores = false; // the app's setting: the score can be ahead of the video
 
   /** Asks the app about the live matches, and once about the others without logos; it answers with __tvGames. */
   function requestGames() {
@@ -822,8 +823,16 @@
 
   function scoreOf(ev) {
     var s = ev && ev.live ? scores[ev.key] : null;
-    return s && Date.now() - s.at < SCORE_MAX_AGE_MS ? s : null;
+    if (!s || Date.now() - s.at >= SCORE_MAX_AGE_MS) return null;
+    return hideScores ? { s1: '', s2: '', text: s.text } : s;
   }
+
+  /** "Nascondi risultati" in the app's settings: the match time stays. */
+  window.__tvHideScores = function (hide) {
+    if (hideScores === !!hide) return;
+    hideScores = !!hide;
+    showScores();
+  };
 
   window.__tvGames = function (data) {
     if (!data || typeof data !== 'object') return;

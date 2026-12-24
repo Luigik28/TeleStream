@@ -41,8 +41,8 @@ import java.util.regex.Pattern;
  * this one, so Android installs them over it and accounts and settings stay.
  *
  * This build's version is {@link #VERSION}, the tag of its release without the "v": GitHub
- * knows nothing else about the APK (versionName and versionCode are the Telegram library's,
- * the same in every build). A version with a suffix ("1.1.0-beta2") is a test one: who has it
+ * knows nothing else about the APK (versionCode is the Telegram library's, the same in every
+ * build). A version with a suffix ("1.1.0-beta2") is a test one: who has it
  * gets the pre-releases too, who has a stable one only the stable ones.
  *
  * Where Android allows it they install without its confirmation: see {@link SilentUpdate}.
@@ -52,8 +52,8 @@ import java.util.regex.Pattern;
  */
 public final class Updater {
 
-    /** This build's version: raise it, and tag its release with "v" + it, before publishing. */
-    public static final String VERSION = "1.3.0-beta2";
+    /** This build's version: raise it in build.gradle, and tag its release with "v" + it, before publishing. */
+    public static final String VERSION = BuildConfig.VERSION_NAME;
 
     private static final String TAG = "Updater";
     private static final String RELEASES_URL = "https://api.github.com/repos/Luigik28/TeleStream/releases?per_page=30";

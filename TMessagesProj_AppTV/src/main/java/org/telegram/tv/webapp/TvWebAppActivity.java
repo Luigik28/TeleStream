@@ -413,6 +413,7 @@ public class TvWebAppActivity extends Activity implements BotWebViewContainer.De
                 // Crisp rendering when the phone is scaled down (a hardware layer would be
                 // rasterized at full size, then filtered).
                 webView.setLayerType(View.LAYER_TYPE_NONE, null);
+                PhoneSpoof.useTelegramVersion(webView);
                 if (!onPhone) PhoneSpoof.apply(webView); // on a phone the page sees a phone already
                 installTvBridge(webView);
                 configureWebView(webView);
