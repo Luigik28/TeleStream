@@ -52,7 +52,7 @@ import java.util.regex.Pattern;
 public final class Updater {
 
     /** This build's version: raise it, and tag its release with "v" + it, before publishing. */
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.2.1";
 
     private static final String TAG = "Updater";
     private static final String RELEASES_URL = "https://api.github.com/repos/Luigik28/TeleStream/releases?per_page=30";
