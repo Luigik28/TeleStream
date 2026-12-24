@@ -16,6 +16,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.tv.BuildConfig;
+import org.telegram.tv.Problems;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -52,7 +53,7 @@ import java.util.regex.Pattern;
 public final class Updater {
 
     /** This build's version: raise it, and tag its release with "v" + it, before publishing. */
-    public static final String VERSION = "1.2.2";
+    public static final String VERSION = "1.3.0-beta1";
 
     private static final String TAG = "Updater";
     private static final String RELEASES_URL = "https://api.github.com/repos/Luigik28/TeleStream/releases?per_page=30";
@@ -152,7 +153,7 @@ public final class Updater {
             Release newer = null;
             boolean failed = false;
             try {
-                newer = findNewer(new JSONArray(fetchText(RELEASES_URL)));
+                newer = findNewer(new JSONArray(fetchText(RELEASES_URL)), VERSION);
                 Log.d(TAG, "this is " + VERSION + ", newer: " + (newer != null ? newer.version : "none"));
             } catch (Exception e) {
                 Log.w(TAG, "check failed: " + e);
@@ -164,17 +165,22 @@ public final class Updater {
         });
     }
 
+    /**
+     * The newest of GitHub's releases that who has {@code current} should get. A version with a
+     * suffix is a test one also if it was published without marking it as a pre-release: by
+     * mistake it would install by itself on everyone's devices.
+     */
     @Nullable
-    private static Release findNewer(JSONArray releases) {
-        boolean testVersion = VERSION.contains("-");
+    static Release findNewer(JSONArray releases, String current) {
+        boolean testVersion = current.contains("-");
         Release best = null;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.optJSONObject(i);
             if (release == null || release.optBoolean("draft")) continue;
-            boolean prerelease = release.optBoolean("prerelease");
-            if (prerelease && !testVersion) continue;
             String version = release.optString("tag_name").replaceFirst("^[vV]", "");
-            if (!VERSION_PATTERN.matcher(version).matches() || compare(version, VERSION) <= 0) continue;
+            boolean prerelease = release.optBoolean("prerelease") || version.contains("-");
+            if (prerelease && !testVersion) continue;
+            if (!VERSION_PATTERN.matcher(version).matches() || compare(version, current) <= 0) continue;
             if (best != null && compare(version, best.version) <= 0) continue;
             JSONObject apk = null;
             JSONArray assets = release.optJSONArray("assets");
@@ -258,6 +264,7 @@ public final class Updater {
                 error = "Download interrotto: controlla la connessione e riprova.";
             }
             String why = error;
+            if (!download.cancelled) Problems.add(app, "Aggiornamento " + release.version + ": " + why);
             AndroidUtilities.runOnUIThread(() -> {
                 if (!download.cancelled) listener.onFailed(why);
             });

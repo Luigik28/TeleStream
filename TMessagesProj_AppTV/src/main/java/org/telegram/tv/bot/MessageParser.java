@@ -1,6 +1,5 @@
 package org.telegram.tv.bot;
 
-import org.telegram.messenger.MessageObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_keyboard;
 
@@ -34,9 +33,9 @@ public final class MessageParser {
      * An "access required" message has inline keyboard buttons (callbacks or invite URL buttons)
      * that the user must act on before getting the events list.
      */
-    public static boolean isAccessRequiredMessage(MessageObject msg) {
-        if (!(msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return false;
-        TLRPC.TL_replyInlineMarkup markup = (TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup;
+    public static boolean isAccessRequiredMessage(TLRPC.Message msg) {
+        if (!(msg.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return false;
+        TLRPC.TL_replyInlineMarkup markup = (TLRPC.TL_replyInlineMarkup) msg.reply_markup;
         for (TL_keyboard.KeyboardInlineButtonRow row : markup.rows) {
             for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
                 if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeCallback) return true;
@@ -52,9 +51,9 @@ public final class MessageParser {
      * text links each event to a channel (invite links as text-url entities), and its keyboard
      * has the matches mini app. Access-required messages carry their links as buttons instead.
      */
-    public static boolean isEventsMessage(MessageObject msg) {
-        if (msg.messageOwner.entities == null) return false;
-        for (TLRPC.MessageEntity e : msg.messageOwner.entities) {
+    public static boolean isEventsMessage(TLRPC.Message msg) {
+        if (msg.entities == null) return false;
+        for (TLRPC.MessageEntity e : msg.entities) {
             if (e instanceof TLRPC.TL_messageEntityTextUrl
                     && isInviteLink(((TLRPC.TL_messageEntityTextUrl) e).url)) return true;
         }
@@ -140,11 +139,11 @@ public final class MessageParser {
      * The buttons of {@code msg} the user has to act on, in keyboard order. Channel invite
      * links are left out: {@link BotSession} joins those by itself.
      */
-    public static List<BotAction> extractActions(MessageObject msg) {
+    public static List<BotAction> extractActions(TLRPC.Message msg) {
         List<BotAction> actions = new ArrayList<>();
-        if (msg == null || msg.messageOwner == null
-                || !(msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return actions;
-        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup).rows) {
+        if (msg == null
+                || !(msg.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return actions;
+        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.reply_markup).rows) {
             for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
                 BotAction a = toAction(btn);
                 if (a != null) actions.add(a);
@@ -172,7 +171,7 @@ public final class MessageParser {
         Matcher m = MINI_APP_LINK.matcher(url);
         if (m.find()) {
             return new BotAction(BotAction.Kind.MINI_APP_LINK, btn.text, url, null,
-                m.group(1), m.group(2), m.group(3) != null ? android.net.Uri.decode(m.group(3)) : null);
+                m.group(1), m.group(2), m.group(3) != null ? decode(m.group(3)) : null);
         }
         m = MINI_APP_PATH_LINK.matcher(url);
         if (m.find()) {
@@ -182,13 +181,22 @@ public final class MessageParser {
         return new BotAction(BotAction.Kind.URL, btn.text, url, null, null, null, null);
     }
 
+    /** Percent-decoded ("+" stays); as it is if it can't be. */
+    private static String decode(String s) {
+        try {
+            return java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
     /** Every button of the message with its type and target, for logcat. */
-    public static String describeMarkup(MessageObject msg) {
-        if (!(msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) {
+    public static String describeMarkup(TLRPC.Message msg) {
+        if (!(msg.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) {
             return "(no inline keyboard)";
         }
         StringBuilder sb = new StringBuilder();
-        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup).rows) {
+        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.reply_markup).rows) {
             for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
                 sb.append("\n  [").append(btn.type == null ? "null" : btn.type.getClass().getSimpleName())
                   .append("] \"").append(btn.text).append('"');
@@ -214,10 +222,10 @@ public final class MessageParser {
      * the ones the bot marks ✅ (already joined): the mark can be old (channel left since) or
      * the channel joined without being muted and archived (join request accepted later).
      */
-    public static List<String> extractChannelUrlsFromMarkup(MessageObject msg) {
+    public static List<String> extractChannelUrlsFromMarkup(TLRPC.Message msg) {
         List<String> urls = new ArrayList<>();
-        if (!(msg.messageOwner.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return urls;
-        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.messageOwner.reply_markup).rows) {
+        if (!(msg.reply_markup instanceof TLRPC.TL_replyInlineMarkup)) return urls;
+        for (TL_keyboard.KeyboardInlineButtonRow row : ((TLRPC.TL_replyInlineMarkup) msg.reply_markup).rows) {
             for (TL_keyboard.KeyboardInlineButton btn : row.buttons) {
                 if (btn.type instanceof TL_keyboard.TL_inlineButtonTypeUrl) {
                     String url = ((TL_keyboard.TL_inlineButtonTypeUrl) btn.type).url;

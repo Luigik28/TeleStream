@@ -40,6 +40,8 @@
   }
 
   function log(msg) { post('tv_log', { msg: String(msg) }); }
+  /** For "Info problemi": fixed sentences only, no titles or links. */
+  function problem(text) { post('tv_problem', { text: text }); }
 
   // ─── Observing the page's requests ──────────────────────────────────────────
 
@@ -269,7 +271,7 @@
     streamInfo = { at: Date.now(), unavailable: !ok || live === false || (!metadataOnly && !link) };
     if (!ok && data.code) { onAccessError(data); return; }
     if (state === 'player' && live === false) {
-      setTimeout(function () { if (state === 'player') playbackLost('La partita non è più disponibile.'); }, 1500);
+      setTimeout(function () { if (state === 'player') playbackLost('L\'evento non è più disponibile.'); }, 1500);
     }
   }
 
@@ -278,7 +280,7 @@
   var ACCESS_MESSAGES = {
     START_PARAM_EXPIRED: ['Accesso scaduto', 'Serve una nuova verifica del bot.', true],
     START_PARAM_NOT_FOUND: ['Accesso non valido', 'Serve una nuova verifica del bot.', true],
-    INITDATA_EXPIRED: ['Sessione scaduta', 'Le partite vanno riaperte.', false],
+    INITDATA_EXPIRED: ['Sessione scaduta', 'Gli eventi vanno riaperti.', false],
     SIGNATURE_INVALID: ['Accesso non valido', 'La verifica di Telegram non è valida.', false]
   };
   // Recovers by itself, but not in a loop: once in this long, then it waits for OK.
@@ -499,7 +501,7 @@
       if (token !== playToken) return;
       var again = findPlayButton(ev);
       if (again) start(again, token);
-      else startFailed('Non trovo questa partita nella pagina. Prova ad aggiornare la lista.');
+      else startFailed('Non trovo questo evento nella pagina. Prova ad aggiornare la lista.');
     }, 3000);
   }
 
@@ -523,7 +525,7 @@
       var elapsed = Date.now() - clickedAt;
       var fresh = streamInfo && streamInfo.at >= clickedAt;
       if (fresh && streamInfo.unavailable) {
-        startFailed('Questa partita non è più disponibile.');
+        startFailed('Questo evento non è più disponibile.');
         return;
       }
       var v = playingVideo();
@@ -541,6 +543,7 @@
 
   function startFailed(message) {
     log('start failed: ' + message);
+    problem(message);
     stopPage();
     current = null;
     setState('list');
@@ -583,11 +586,12 @@
       play(c.ev, true);
       return;
     }
-    startFailed('Questa partita non si riesce a riprodurre. Riprova tra poco o scegli un\'altra partita.');
+    startFailed('Questo evento non si riesce a riprodurre. Riprova tra poco o scegli un altro evento.');
   };
 
   function decoderStuck() {
     log('decoder check failed: the device needs a restart');
+    problem('Il decoder video è bloccato: serve un riavvio');
     playToken++;
     current = null;
     errorInfo = touch
@@ -633,7 +637,7 @@
     if (state !== 'player' || mode !== 'tv') { stall.seconds = stall.noVideo = 0; stall.restarted = false; return; }
     var v = mainVideo();
     if (!v) {
-      if (++stall.noVideo >= 4) playbackLost('Lo streaming si è interrotto.');
+      if (++stall.noVideo >= 4) { problem('Lo streaming si è interrotto.'); playbackLost('Lo streaming si è interrotto.'); }
       return;
     }
     stall.noVideo = 0;
@@ -651,6 +655,7 @@
       else if (current) { var p = findPlayButton(current); if (p) p.click(); }
       setTimeout(function () { if (state === 'player') enterFullscreen(); }, 4000);
     } else if (stall.seconds >= 45) {
+      problem('Lo streaming non risponde.');
       playbackLost('Lo streaming non risponde. Riprova tra poco.');
     }
   }, 1000);
@@ -683,7 +688,7 @@
 
   function playNumber(n) {
     var ev = liveList[n - 1];
-    if (!ev) { toast('Nessuna partita numero ' + n); return; }
+    if (!ev) { toast('Nessun evento numero ' + n); return; }
     if (current && ev.title === current.title && state === 'player') { showBanner(4000); return; }
     play(ev);
   }
@@ -1030,10 +1035,10 @@
     var shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = '<style>' + CSS + '</style>'
       + '<div class="root' + (touch ? ' touch' : '') + '">'
-      + '  <div class="screen bg center" data-screen="boot"><div class="spinner"></div><div class="sub" data-boot-text>Caricamento partite…</div></div>'
+      + '  <div class="screen bg center" data-screen="boot"><div class="spinner"></div><div class="sub" data-boot-text>Caricamento eventi…</div></div>'
       + '  <div class="screen bg list" data-screen="list">'
       + '    <header>'
-      + '      <div><div class="brand"><span class="dot"></span>Partite</div><div class="summary" data-summary></div></div>'
+      + '      <div><div class="brand"><span class="dot"></span>Eventi</div><div class="summary" data-summary></div></div>'
       + '      <div class="spacer"></div>'
       + '      <div class="btn" data-f data-action="refresh" data-refresh>' + ICON_REFRESH + '<span class="lbl">Aggiorna</span></div>'
       + '      <div class="btn" data-f data-action="pointer">' + ICON_POINTER + '<span class="lbl">Pagina originale</span></div>'
@@ -1043,7 +1048,7 @@
       + '    <div class="chips" data-chips></div>'
       + '    <div class="scroller" data-scroller><div class="content" data-content></div></div>'
       + '    <div class="ptr touch-only" data-ptr>' + ICON_REFRESH + '</div>'
-      + '    <div class="hints"><span><span class="key">OK</span>Guarda</span><span><span class="key">1-9</span>Partita diretta</span>'
+      + '    <div class="hints"><span><span class="key">OK</span>Guarda</span><span><span class="key">1-9</span>Vai all\'evento</span>'
       + '      <span><span class="key">▲▼◀▶</span>Muoviti</span><span><span class="key">BACK</span>Esci</span></div>'
       + '  </div>'
       + '  <div class="screen bg center" data-screen="starting"><div class="spinner"></div><div class="big" data-start-title></div>'
@@ -1054,7 +1059,7 @@
       + '  <div class="screen player" data-screen="player">'
       + '    <div class="paused" data-paused>⏸  In pausa</div>'
       + '    <div class="banner" data-banner></div>'
-      + '    <div class="strip" data-strip><h3>Cambia partita</h3><div class="row" data-row></div></div>'
+      + '    <div class="strip" data-strip><h3>Cambia evento</h3><div class="row" data-row></div></div>'
       + '  </div>'
       + '  <div class="toast" data-toast></div>'
       + '</div>';
@@ -1114,11 +1119,11 @@
     els['err-title'].textContent = errorInfo ? errorInfo.title : 'Errore';
     els['err-text'].textContent = errorInfo ? errorInfo.text : '';
     if (errorInfo && errorInfo.kind === 'decoder') {
-      els['err-next'].innerHTML = touch ? '<div class="btn" data-action="list">Torna alle partite</div>'
-        : '<span class="key">OK</span>Torna alle partite<span class="sep"></span><span class="key">BACK</span>Esci';
+      els['err-next'].innerHTML = touch ? '<div class="btn" data-action="list">Torna agli eventi</div>'
+        : '<span class="key">OK</span>Torna agli eventi<span class="sep"></span><span class="key">BACK</span>Esci';
       return;
     }
-    var what = errorInfo && errorInfo.restartBot ? 'Nuova verifica' : 'Riapri le partite';
+    var what = errorInfo && errorInfo.restartBot ? 'Nuova verifica' : 'Riapri gli eventi';
     els['err-next'].innerHTML = errorInfo && errorInfo.auto
       ? '<div class="spinner small"></div>' + (errorInfo.restartBot ? 'Nuova verifica in corso…' : 'Riapertura in corso…')
       : touch ? '<div class="btn" data-action="reopen">' + what + '</div>'
@@ -1182,13 +1187,13 @@
     var later = events.filter(function (e) { return !e.live && matchesFilter(e); }).sort(byDate);
     var total = liveList.length;
 
-    els.summary.textContent = (total ? total + (total === 1 ? ' partita in diretta' : ' partite in diretta') : 'Nessuna partita in diretta')
-      + (lastEventsAt ? ' · aggiornata alle ' + hhmm(new Date(lastEventsAt)) : '');
+    els.summary.textContent = (total ? total + (total === 1 ? ' evento in diretta' : ' eventi in diretta') : 'Nessun evento in diretta')
+      + (lastEventsAt ? ' · aggiornato alle ' + hhmm(new Date(lastEventsAt)) : '');
 
     var sports = sportsPresent();
     if (sports.length > 1) {
       els.chips.style.display = '';
-      els.chips.innerHTML = '<div class="chip' + (filter === 'all' ? ' sel' : '') + '" data-f data-key="chip:all">Tutte</div>'
+      els.chips.innerHTML = '<div class="chip' + (filter === 'all' ? ' sel' : '') + '" data-f data-key="chip:all">Tutti</div>'
         + sports.map(function (s) {
           return '<div class="chip' + (filter === s.name ? ' sel' : '') + '" data-f data-key="chip:' + esc(s.name) + '">'
             + s.icon + ' ' + esc(s.name) + '</div>';
@@ -1202,7 +1207,7 @@
     var html = '<h2>In diretta <span class="count">' + live.length + '</span></h2>';
     html += live.length
       ? '<div class="grid">' + live.map(function (e) { return cardHtml(e, liveList.indexOf(e) + 1); }).join('') + '</div>'
-      : '<div class="empty">Nessuna partita in diretta in questo momento.<br>'
+      : '<div class="empty">Nessun evento in diretta in questo momento.<br>'
         + (touch ? 'Tira giù la lista o tocca' : 'Premi') + ' <b>Aggiorna</b> per ricontrollare.</div>';
     if (later.length) {
       html += '<h2>Più tardi <span class="count">' + later.length + '</span></h2>'
@@ -1379,7 +1384,7 @@
     if (refreshing) return;
     refreshing = true;
     if (els.refresh) els.refresh.classList.add('busy');
-    if (!pageRefresh()) { refreshing = false; endPull(); toast('Impossibile aggiornare: riapri le partite'); }
+    if (!pageRefresh()) { refreshing = false; endPull(); toast('Impossibile aggiornare: riapri gli eventi'); }
     setTimeout(function () {
       if (!refreshing) return;
       refreshing = false;
@@ -1476,14 +1481,14 @@
           + '<span>' + esc(ev.teams[1]) + '</span>'
         : '<span>' + esc(ev.title) + '</span>') + logo2 + '</div>'
       + '<div class="hintrow">'
-      + (opts.zap ? '<span>Passo a questa partita…</span>'
+      + (opts.zap ? '<span>Passo a questo evento…</span>'
         : touch ? '<div class="btn" data-action="pause">' + (userPaused ? ICON_PLAY + 'Riprendi' : ICON_PAUSE + 'Pausa') + '</div>'
           + '<div class="btn icon" data-action="mute" title="' + (muted ? 'Riattiva audio' : 'Silenzia') + '">'
           + (muted ? ICON_MUTED : ICON_SOUND) + '</div>'
-          + (liveList.length > 1 ? '<div class="btn" data-action="strip">' + ICON_LIST + 'Cambia partita</div>' : '')
-          + '<div class="btn" data-action="exit">' + ICON_BACK + 'Tutte le partite</div>'
-        : '<span><span class="key">▲▼</span>Cambia partita</span><span><span class="key">OK</span>Elenco</span>'
-          + '<span><span class="key">⏯</span>Pausa</span><span><span class="key">BACK</span>Tutte le partite</span>')
+          + (liveList.length > 1 ? '<div class="btn" data-action="strip">' + ICON_LIST + 'Cambia evento</div>' : '')
+          + '<div class="btn" data-action="exit">' + ICON_BACK + 'Tutti gli eventi</div>'
+        : '<span><span class="key">▲▼</span>Cambia evento</span><span><span class="key">OK</span>Elenco</span>'
+          + '<span><span class="key">⏯</span>Pausa</span><span><span class="key">BACK</span>Tutti gli eventi</span>')
       + '</div></div>' + side;
   }
 
@@ -1599,8 +1604,8 @@
     if (host) host.style.display = m === 'tv' ? 'block' : 'none';
     setState(state);
     post('tv_mode', { mode: m });
-    if (m === 'pointer') toast(touch ? 'Pagina originale: vai indietro per tornare alle partite'
-      : 'Pagina originale: BACK per tornare alle partite');
+    if (m === 'pointer') toast(touch ? 'Pagina originale: vai indietro per tornare agli eventi'
+      : 'Pagina originale: BACK per tornare agli eventi');
   }
 
   function guessCurrent() {
@@ -1728,7 +1733,7 @@
       if (state === 'boot' && !events) {
         log('no events after 20 s: falling back to the pointer');
         setMode('pointer');
-        toast(touch ? 'Vista delle partite non disponibile: ecco la pagina originale'
+        toast(touch ? 'Vista degli eventi non disponibile: ecco la pagina originale'
           : 'Vista TV non disponibile: uso il puntatore sulla pagina');
       }
     }, 20000);

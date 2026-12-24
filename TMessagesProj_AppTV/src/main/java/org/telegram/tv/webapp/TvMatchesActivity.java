@@ -21,6 +21,7 @@ import org.telegram.tv.activity.TvSettingsActivity;
 import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.MatchInfoLoader;
 import org.telegram.tv.ui.TeamLogoLoader;
+import org.telegram.tv.Problems;
 import org.telegram.tv.update.SilentUpdate;
 import org.telegram.tv.update.UpdateDialog;
 import org.telegram.tv.update.Updater;
@@ -75,7 +76,10 @@ public class TvMatchesActivity extends TvWebAppActivity {
     /** If the script never shows up (page not loaded, WebView too old…), the pointer drives the page. */
     private static final long POINTER_FALLBACK_MS = 15_000;
     private final Runnable pointerFallback = () -> {
-        if (!tvUiSeen) setPointerEnabled(true);
+        if (!tvUiSeen) {
+            Problems.add(this, "La schermata degli eventi non è partita");
+            setPointerEnabled(true);
+        }
     };
 
     @Override
@@ -92,7 +96,7 @@ public class TvMatchesActivity extends TvWebAppActivity {
 
     @Override
     protected String loadingText() {
-        return "Caricamento partite…";
+        return "Caricamento eventi…";
     }
 
     @Override
@@ -156,11 +160,17 @@ public class TvMatchesActivity extends TvWebAppActivity {
             case "tv_play":
                 allowMediaPlayback();
                 break;
+            case "tv_problem":
+                Problems.add(this, json.optString("text"));
+                break;
+            case "tv_access_error":
+                Problems.add(this, "Accesso agli eventi rifiutato: " + json.optString("code"));
+                break;
             case "tv_decode_error":
                 checkDecoder();
                 break;
             default:
-                break; // tv_log, tv_access_error: logged by the bridge
+                break; // tv_log: logged by the bridge
         }
     }
 

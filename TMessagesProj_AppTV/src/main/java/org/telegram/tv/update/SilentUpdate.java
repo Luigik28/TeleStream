@@ -16,6 +16,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.tv.Problems;
 import org.telegram.tv.activity.TvSettingsActivity;
 import org.telegram.tv.webapp.TvMatchesActivity;
 
@@ -80,6 +81,7 @@ public final class SilentUpdate {
                     commit(app, session);
                 } catch (Exception e) {
                     Log.w(TAG, "silent install failed: " + e);
+                    Problems.add(app, "Aggiornamento non installato: " + e.getClass().getSimpleName());
                     refused(app);
                 }
             }
@@ -97,6 +99,13 @@ public final class SilentUpdate {
         return Build.VERSION.SDK_INT >= 31
             && context.getPackageManager().canRequestPackageInstalls()
             && !Updater.VERSION.equals(Updater.prefs(context).getString(KEY_REFUSED_BY, null));
+    }
+
+    /** The same, in words, for "Info problemi". */
+    public static String describe(Context context) {
+        if (Build.VERSION.SDK_INT < 31) return "no, serve Android 12";
+        if (!context.getPackageManager().canRequestPackageInstalls()) return "no, manca il permesso di installare app";
+        return possible(context) ? "sì" : "no, Android chiede la conferma";
     }
 
     /** Downloads the update and gets it ready; it's installed when the user leaves the app. */
@@ -117,6 +126,7 @@ public final class SilentUpdate {
                         Log.d(TAG, release.version + " is ready: installed when the user leaves");
                     } catch (Exception e) {
                         Log.w(TAG, "can't prepare the update: " + e);
+                        Problems.add(app, "Aggiornamento non preparato: " + e.getClass().getSimpleName());
                     }
                     int ready = session;
                     AndroidUtilities.runOnUIThread(() -> {
@@ -148,6 +158,7 @@ public final class SilentUpdate {
                 commit(app, write(app, apk));
             } catch (Exception e) {
                 Log.w(TAG, "silent install failed: " + e);
+                Problems.add(app, "Aggiornamento non installato: " + e.getClass().getSimpleName());
                 AndroidUtilities.runOnUIThread(() -> failed(app));
             }
         });
@@ -213,10 +224,12 @@ public final class SilentUpdate {
             Log.d(TAG, "installer: status " + status + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
             if (status == PackageInstaller.STATUS_SUCCESS) return;
             if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Problems.add(context, "Aggiornamento rifiutato da Android (codice " + status + ")");
                 failed(context);
                 return;
             }
             // Android wants to ask after all: this version doesn't try again by itself
+            Problems.add(context, "Aggiornamento: Android ha chiesto la conferma");
             Listener waiting = listener;
             Intent confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT);
             if (waiting == null || confirmation == null) {

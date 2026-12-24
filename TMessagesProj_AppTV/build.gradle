@@ -23,6 +23,9 @@ dependencies {
     // Same version as TMessagesProj (which declares it as implementation, so not visible here):
     // UA client hints and document-start scripts for the mini app WebView.
     implementation 'androidx.webkit:webkit:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
+    // Android's org.json is only a stub in the tests on the computer
+    testImplementation 'org.json:json:20240303'
 }
 
 android {
@@ -96,7 +99,7 @@ android {
             minifyEnabled true
             shrinkResources true
             multiDexEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro', 'proguard-tv.pro'
             ndk.debugSymbolLevel = 'SYMBOL_TABLE'
         }
     }
@@ -116,6 +119,11 @@ android {
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
         }
+    }
+
+    // Tests run on the computer: Android's methods do nothing (Log) instead of failing
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
 
     buildFeatures {

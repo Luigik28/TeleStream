@@ -25,6 +25,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.tv.BuildConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tv.Problems;
 import org.telegram.tv.bot.BotSession;
 import org.telegram.tv.bot.MessageParser;
 import org.telegram.tv.ui.Device;
@@ -74,6 +75,7 @@ public class TvMainActivity extends Activity
     private TextView statusText;
     private TextView detailText;
     private TextView retryButton;
+    private TextView problemsButton;
     private LinearLayout botPanel;
     private TextView botPanelText;
     private LinearLayout botPanelButtons;
@@ -209,6 +211,12 @@ public class TvMainActivity extends Activity
         LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(dp(240), LinearLayout.LayoutParams.WRAP_CONTENT);
         retryLp.topMargin = dp(24);
         column.addView(retryButton, retryLp);
+        problemsButton = makeButton("Info problemi");
+        problemsButton.setVisibility(View.GONE);
+        problemsButton.setOnClickListener(v -> new ProblemsDialog(this).show());
+        LinearLayout.LayoutParams problemsLp = new LinearLayout.LayoutParams(dp(240), LinearLayout.LayoutParams.WRAP_CONTENT);
+        problemsLp.topMargin = dp(12);
+        column.addView(problemsButton, problemsLp);
 
         botPanel = new LinearLayout(this);
         botPanel.setOrientation(LinearLayout.VERTICAL);
@@ -270,7 +278,7 @@ public class TvMainActivity extends Activity
     private void showProgress(String status, String detail) {
         cancelDots();
         spinner.setVisibility(View.VISIBLE);
-        retryButton.setVisibility(View.GONE);
+        showRetry(false);
         botPanel.setVisibility(View.GONE);
         if (status != null && status.endsWith("…")) startDots(status.substring(0, status.length() - 1));
         else statusText.setText(status);
@@ -278,14 +286,20 @@ public class TvMainActivity extends Activity
         detailText.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
     }
 
+    private void showRetry(boolean show) {
+        retryButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        problemsButton.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
     private void showNoAnswer() {
         if (!waitingForBot || botPanel.getVisibility() == View.VISIBLE) return;
+        Problems.add(this, "Il bot non risponde");
         cancelDots();
         spinner.setVisibility(View.GONE);
         statusText.setText("Il bot non risponde");
         detailText.setText("Controlla la connessione e riprova.");
         detailText.setVisibility(View.VISIBLE);
-        retryButton.setVisibility(View.VISIBLE);
+        showRetry(true);
         retryButton.requestFocus();
     }
 
@@ -417,7 +431,7 @@ public class TvMainActivity extends Activity
      * auto-close mode, and when it closes onActivityResult presses the callback.
      */
     private static boolean isVerification(MessageObject msg, List<MessageParser.BotAction> actions) {
-        return MessageParser.isAccessRequiredMessage(msg) && !MessageParser.isEventsMessage(msg)
+        return MessageParser.isAccessRequiredMessage(msg.messageOwner) && !MessageParser.isEventsMessage(msg.messageOwner)
             && MessageParser.findMiniApp(actions) != null && MessageParser.findRefresh(actions) != null;
     }
 
@@ -465,13 +479,14 @@ public class TvMainActivity extends Activity
     /** The bot never unlocked: "Riprova" starts over (bot, channels, verification). */
     private void showVerificationFailed() {
         android.util.Log.w(TAG, "auto-verify: the bot didn't unlock after " + autoVerifyCount + " tries");
+        Problems.add(this, "Verifica del bot non riuscita");
         cancelDots();
         spinner.setVisibility(View.GONE);
         botPanel.setVisibility(View.GONE);
         statusText.setText("Verifica non riuscita");
-        detailText.setText("Il bot non ha sbloccato le partite. Riprova tra qualche minuto.");
+        detailText.setText("Il bot non ha sbloccato gli eventi. Riprova tra qualche minuto.");
         detailText.setVisibility(View.VISIBLE);
-        retryButton.setVisibility(View.VISIBLE);
+        showRetry(true);
         retryButton.requestFocus();
     }
 
@@ -510,7 +525,7 @@ public class TvMainActivity extends Activity
         // verification counts for the account, not for the message.
         boolean sameRequest = source != null && shownBotMessage != null
             && (source.getId() == shownBotMessage.getId()
-                || MessageParser.isAccessRequiredMessage(shownBotMessage));
+                || MessageParser.isAccessRequiredMessage(shownBotMessage.messageOwner));
         if (sameRequest && shownBotActions != null && MessageParser.findMiniApp(shownBotActions) != null) {
             MessageParser.BotAction refresh = MessageParser.findRefresh(shownBotActions);
             if (refresh != null) {
@@ -532,7 +547,7 @@ public class TvMainActivity extends Activity
     private void showBotPanel(MessageObject msg, List<MessageParser.BotAction> actions) {
         cancelDots();
         spinner.setVisibility(View.GONE);
-        retryButton.setVisibility(View.GONE);
+        showRetry(false);
         statusText.setText("Il bot chiede:");
         detailText.setVisibility(View.GONE);
 

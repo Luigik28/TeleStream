@@ -93,7 +93,7 @@ public class TvSettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
-        // "● Impostazioni", as "● Partite" in the matches screen
+        // "● Impostazioni", as "● Eventi" in the matches screen
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -188,6 +188,21 @@ public class TvSettingsActivity extends Activity {
             tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         actionsLp.topMargin = dp(tv ? 20 : 28);
         content.addView(actions, actionsLp);
+
+        Button problems = TvStyle.pill(this, "Info problemi", R.drawable.ic_info, false);
+        problems.setOnClickListener(v -> new ProblemsDialog(this).show());
+        if (tv) {
+            // At the top right: the row of buttons has no room left
+            FrameLayout.LayoutParams problemsLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(52), Gravity.TOP | Gravity.END);
+            problemsLp.topMargin = dp(40);
+            problemsLp.rightMargin = dp(64);
+            root.addView(problems, problemsLp);
+        } else {
+            LinearLayout.LayoutParams problemsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+            problemsLp.topMargin = dp(12);
+            actions.addView(problems, 2, problemsLp); // before the logout
+        }
 
         TextView version = new TextView(this);
         version.setText("TeleStream " + Updater.VERSION);

@@ -141,11 +141,11 @@ public final class BotSession {
                 (msg.messageOwner.message != null
                     ? msg.messageOwner.message.substring(0, Math.min(80, msg.messageOwner.message.length()))
                     : "null")
-                + MessageParser.describeMarkup(msg));
+                + MessageParser.describeMarkup(msg.messageOwner));
         }
 
-        List<MessageParser.BotAction> actions = MessageParser.extractActions(msg);
-        if (MessageParser.isEventsMessage(msg)) {
+        List<MessageParser.BotAction> actions = MessageParser.extractActions(msg.messageOwner);
+        if (MessageParser.isEventsMessage(msg.messageOwner)) {
             MessageParser.BotAction miniApp = MessageParser.findMiniApp(actions);
             if (miniApp != null) {
                 listener.onMatchesReady(msg, miniApp);
@@ -157,8 +157,8 @@ public final class BotSession {
             listener.onBotActions(msg, actions);
             return true;
         }
-        if (MessageParser.isAccessRequiredMessage(msg)) {
-            List<String> urls = MessageParser.extractChannelUrlsFromMarkup(msg);
+        if (MessageParser.isAccessRequiredMessage(msg.messageOwner)) {
+            List<String> urls = MessageParser.extractChannelUrlsFromMarkup(msg.messageOwner);
             String version = msg.messageOwner.id + ":" + msg.messageOwner.edit_date;
             // Once per version: the bot's versions can arrive out of order, and polling
             // re-reads the latest one. While its channels are being handled, the verification
@@ -283,12 +283,12 @@ public final class BotSession {
                 }
 
                 MessageObject msgObj = new MessageObject(account, lastMsg, false, false);
-                MessageParser.BotAction miniApp = MessageParser.findMiniApp(MessageParser.extractActions(msgObj));
-                if (MessageParser.isEventsMessage(msgObj) && miniApp != null) {
+                MessageParser.BotAction miniApp = MessageParser.findMiniApp(MessageParser.extractActions(msgObj.messageOwner));
+                if (MessageParser.isEventsMessage(msgObj.messageOwner) && miniApp != null) {
                     android.util.Log.d(TAG, "today's events found — opening the matches");
                     listener.onMatchesReady(msgObj, miniApp);
-                } else if (!lastMsg.out && !MessageParser.extractActions(msgObj).isEmpty()
-                        && !MessageParser.isAccessRequiredMessage(msgObj)) {
+                } else if (!lastMsg.out && !MessageParser.extractActions(msgObj.messageOwner).isEmpty()
+                        && !MessageParser.isAccessRequiredMessage(msgObj.messageOwner)) {
                     // A message of today with buttons for the user.
                     android.util.Log.d(TAG, "today's message has bot actions — showing them");
                     listener.onWaitingForBot();

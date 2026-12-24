@@ -148,6 +148,18 @@ fa al posto suo quello che farebbe l'utente.
    profilo riletto da Telegram all'apertura (`users.getUsers` con
    `inputUserSelf`)
 
+**Info problemi** (`activity/ProblemsDialog`, dati in `Problems`): versione,
+dispositivo, Android, WebView, spazio libero, se si aggiorna da sola e gli
+ultimi 4 problemi con l'ora (i ripetuti contati), da fotografare e mandare.
+Si apre dalle Impostazioni e, quando il bot non risponde o la verifica non
+riesce, da un pulsante sotto "Riprova": lì alle Impostazioni non si arriva.
+Resta tutto sul dispositivo. Ci vanno solo frasi fisse, codici e nomi di
+classi: mai il messaggio di un'eccezione, account, link o titoli delle
+partite. Registra crash (`watchCrashes`: tipo dell'errore e punto del codice,
+per questo `proguard-tv.pro` tiene leggibili le nostre classi), bot e
+verifica, accesso alle partite rifiutato, streaming che non parte o si ferma
+(`tv_problem` dallo script), decoder bloccato, aggiornamenti non riusciti.
+
 Package `org.telegram.tv` in `TMessagesProj_AppTV/src/main/java`; inoltre
 `org.telegram.messenger.ApplicationLoaderImpl` (application id per la libreria,
 e all'avvio `LogCleanup`).
@@ -193,9 +205,22 @@ sopra e account e impostazioni restano.
   7421), uguali in ogni build. **Prima di pubblicare una release va
   alzata**, il tag è "v" + `VERSION` e l'APK va tra gli asset. Con un
   suffisso ("1.1.0-beta2") è una versione di prova e riceve anche le
-  pre-release; senza, solo le release stabili. Confronto: prima i numeri,
+  pre-release; senza, solo le release stabili. Una versione con il
+  suffisso vale come prova anche se la release è stata pubblicata senza
+  segnarla come pre-release (`findNewer`): per errore si installerebbe da
+  sola su tutti i dispositivi. Confronto: prima i numeri,
   poi una versione senza suffisso viene dopo la stessa con il suffisso, e
   nei suffissi i numeri contano come numeri (`beta10` > `beta9` > `beta`)
+- **prima la beta, poi la stabile**, perché gli aggiornamenti si installano
+  da soli. La Sharp tiene una versione con il suffisso, quindi riceve anche
+  le pre-release; la Sony e i telefoni solo le stabili:
+  1. `VERSION` "X.Y.Z-beta1", test (vedi "Test"), release con `gh release
+     create vX.Y.Z-beta1 --prerelease -R Luigik28/TeleStream`
+  2. la Sharp si aggiorna da sola: lista, una partita, impostazioni, e
+     "Info problemi" senza voci nuove. Se qualcosa non va, `beta2`
+  3. `VERSION` "X.Y.Z", nient'altro di diverso, e release normale. La
+     riceve anche la Sharp, che resta sulla stabile: alla prova successiva la
+     beta le va installata con adb, poi riceve le altre da sola
 - controllo: `api.github.com/repos/Luigik28/TeleStream/releases`, senza
   chiave (60 richieste l'ora per IP). La release lo fa da sola in
   `TvMatchesActivity` quando compare la lista, al massimo ogni 12 ore dopo
@@ -306,8 +331,8 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   suggerimenti dei tasti), scorrimento nativo invece delle trasformazioni,
   nessun focus. I tocchi passano da `onTap`: scheda → `activate`, nel player
   un tocco mostra o nasconde il banner con Pausa, l'audio (solo icona, per
-  non allungare il banner: silenzia e riattiva), Cambia partita (striscia
-  scorrevole) e Tutte le partite; "Annulla" all'avvio, "Riprova" sull'errore.
+  non allungare il banner: silenzia e riattiva), Cambia evento (striscia
+  scorrevole) e Tutti gli eventi; "Annulla" all'avvio, "Riprova" sull'errore.
   Il silenzio vale per la sessione e si rimette a ogni streaming
   (`setMuted`, con `setMute` di JW Player): JW Player da solo se lo
   ricorderebbe anche nei giorni dopo. Sulla TV c'è il tasto del telecomando
@@ -332,14 +357,15 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
     dalla corrente, perché lo standby del telecomando non la riavvia (la
     Sharp era accesa da 8 giorni). OK torna alla lista
   - `works` o `unsure` (decoder occupato, nessun fotogramma in tempo): la
-    partita si riprova una volta; al secondo errore "Questa partita non si
+    partita si riprova una volta; al secondo errore "Questo evento non si
     riesce a riprodurre"
   - circa 8 s invece dei 30 di "Lo streaming non parte", che resta per gli
     altri casi (rete, canale spento); senza risposta in 20 s, quello
 - protocollo:
   - JS → nativo: `tv_mode`, `tv_state` (stato e modalità, a ogni
     `setState`), `tv_logo`, `tv_games`, `tv_toast`, `tv_settings`,
-    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_decode_error`, `tv_log`
+    `tv_reopen`, `tv_access_error`, `tv_play`, `tv_decode_error`, `tv_problem`,
+    `tv_log`
   - nativo → JS: `window.__tvKey(nome, repeat)` (true se il tasto è stato
     usato), `__tvSetMode(m)`, `__tvLogo(squadra, url)`, `__tvGames(dati)`,
     `__tvDecoderCheck(risultato)`
@@ -409,9 +435,9 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   colonne), pagina originale e ritorno, impostazioni, info account,
   conferma d'uscita, aggiornamento tirando giù la lista, player (avvio,
   orizzontale senza barre e con lo schermo acceso, tocco che mostra e
-  nasconde il banner, Pausa e Riprendi, "Tutte le partite", audio: silenzio,
+  nasconde il banner, Pausa e Riprendi, "Tutti gli eventi", audio: silenzio,
   cambio partita ancora in silenzio, audio riattivato). Non ancora: la
-  striscia "Cambia partita" (serve più di una partita in diretta), la
+  striscia "Cambia evento" (serve più di una partita in diretta), la
   verifica del bot sul telefono, l'errore d'accesso, un tablet.
 - Aggiornamento senza conferme: provato sulla Sharp con una release che si
   credeva la 1.1.9: uscita dalla lista con HOME e con BACK, uscita durante
@@ -430,6 +456,21 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   schermata del riavvio e OK torna alla lista. Non ancora: la prova del
   decoder con il decoder davvero bloccato (non si riproduce a comando: si
   vedrà dal log `DecoderCheck` la prossima volta), un telefono, la Sony.
+
+## Test
+`TMessagesProj_AppTV/src/test`, sul computer e senza dispositivi (circa mezzo
+minuto da zero): vanno eseguiti prima di ogni release.
+```
+./gradlew :TMessagesProj_AppTV:testDebugUnitTest --max-workers=2
+```
+- `UpdaterTest`: confronto delle versioni e quale release riceve chi
+- `MessageParserTest`: messaggi del bot (eventi, accesso richiesto, link). Se
+  il bot cambia formato, aggiungere qui il messaggio nuovo, con link inventati
+- `MatchInfoLoaderTest`: abbinamento delle partite con quelle di ESPN
+- `ProblemsTest`: elenco dei problemi, crash senza il messaggio
+Android qui è finto (`returnDefaultValues`): `MessageParser` riceve
+`TLRPC.Message` e non `MessageObject` proprio per potersi provare così.
+Interfaccia, bot vero e video si provano sulla Sharp.
 
 ## Libreria ridotta (`TMessagesProj_AppTV/slim/`)
 Quello che la TV non usa della libreria lo togliamo dalla build senza

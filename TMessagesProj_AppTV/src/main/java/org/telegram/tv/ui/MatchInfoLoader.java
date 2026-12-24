@@ -151,7 +151,7 @@ public final class MatchInfoLoader {
     }
 
     /** The scoreboards to look in, in order; the sport is the page's name for it. */
-    private static List<String> sources(String sport, String comp) {
+    static List<String> sources(String sport, String comp) {
         String c = comp.toUpperCase(Locale.ROOT);
         if ("Basket".equals(sport)) {
             if (c.contains("WNBA")) return Collections.singletonList("basketball/wnba");
@@ -168,7 +168,7 @@ public final class MatchInfoLoader {
     }
 
     /** ESPN's day of a game: its scoreboards go by the date in New York. */
-    private static String espnDate(long ms) {
+    static String espnDate(long ms) {
         SimpleDateFormat format = new SimpleDateFormat("yyyyMMdd", Locale.US);
         format.setTimeZone(TimeZone.getTimeZone("America/New_York"));
         return format.format(new Date(ms));
@@ -214,7 +214,7 @@ public final class MatchInfoLoader {
         }
     }
 
-    private static List<Game> parse(String body, boolean basket) throws Exception {
+    static List<Game> parse(String body, boolean basket) throws Exception {
         List<Game> games = new ArrayList<>();
         JSONArray events = new JSONObject(body).optJSONArray("events");
         if (events == null) return games;
@@ -266,7 +266,7 @@ public final class MatchInfoLoader {
     // ─── Matching ──────────────────────────────────────────────────────────────
 
     /** The game that is this event, preferring both teams over one, and the start time. */
-    private static Found find(List<Game> games, String home, String away, long start) {
+    static Found find(List<Game> games, String home, String away, long start) {
         Set<String> h = names(home), a = names(away);
         Found best = null;
         int bestRank = 0;
@@ -393,7 +393,7 @@ public final class MatchInfoLoader {
         }
     }
 
-    private static final class Game {
+    static final class Game {
         boolean basket;
         long start;
         String state, status, detail, clock;
@@ -429,7 +429,7 @@ public final class MatchInfoLoader {
         }
     }
 
-    private static final class Found {
+    static final class Found {
         final Game game;
         final boolean swapped; // the event's first team is ESPN's second
 
