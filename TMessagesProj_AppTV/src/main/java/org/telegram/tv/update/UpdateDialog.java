@@ -28,7 +28,8 @@ import java.util.Locale;
 
 /**
  * A new version on GitHub (see {@link Updater}), in the style of the matches screen: the
- * question, then the download with its bar, then Android's installer. The focus starts on
+ * question, then the download with its bar, then the installation: by itself where Android allows
+ * it ({@link SilentUpdate}), otherwise with Android's installer. The focus starts on
  * "Aggiorna". Closing it (BACK, "Più tardi", "Annulla") stops the download.
  */
 public class UpdateDialog extends Dialog {
@@ -120,7 +121,8 @@ public class UpdateDialog extends Dialog {
         titleView.setText("Aggiornamento disponibile");
         messageView.setText("È disponibile TeleStream " + release.version
             + (release.prerelease ? " (versione di prova)" : "") + ". Ora hai la " + Updater.VERSION + ".\n\n"
-            + "Vuoi scaricarla e installarla? Gli account e le impostazioni restano.");
+            + "Vuoi scaricarla e installarla? Gli account e le impostazioni restano."
+            + (SilentUpdate.possible(getContext()) ? " Alla fine TeleStream si chiude: riaprilo per usarla." : ""));
         bar.setVisibility(View.GONE);
         setButtons("Più tardi", "Aggiorna", this::startDownload);
     }
@@ -156,8 +158,33 @@ public class UpdateDialog extends Dialog {
         });
     }
 
-    /** The installer opens over the app; if it's closed without installing, "Installa" opens it again. */
+    /** Without Android's confirmation if it can be done, else through its installer. */
     private void install(File apk) {
+        if (!SilentUpdate.possible(getContext())) {
+            installWithAndroid(apk);
+            return;
+        }
+        titleView.setText("Installazione");
+        messageView.setText("TeleStream si chiude da solo: riaprilo tra qualche secondo.");
+        bar.setVisibility(View.GONE);
+        setButtons("Chiudi", null, null);
+        SilentUpdate.installNow(activity, apk, new SilentUpdate.Listener() {
+            @Override
+            public void onConfirmationNeeded() {
+                titleView.setText("Pronto da installare");
+                messageView.setText("Conferma l'aggiornamento nella finestra di Android.");
+                setButtons("Chiudi", "Installa", () -> installWithAndroid(apk));
+            }
+
+            @Override
+            public void onFailed() {
+                if (isShowing()) installWithAndroid(apk);
+            }
+        });
+    }
+
+    /** The installer opens over the app; if it's closed without installing, "Installa" opens it again. */
+    private void installWithAndroid(File apk) {
         titleView.setText("Pronto da installare");
         bar.setVisibility(View.GONE);
         if (Updater.install(activity, apk)) {

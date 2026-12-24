@@ -19,6 +19,7 @@ import org.telegram.messenger.tv.BuildConfig;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -43,6 +44,8 @@ import java.util.regex.Pattern;
  * the same in every build). A version with a suffix ("1.1.0-beta2") is a test one: who has it
  * gets the pre-releases too, who has a stable one only the stable ones.
  *
+ * Where Android allows it they install without its confirmation: see {@link SilentUpdate}.
+ *
  * Release builds look by themselves ({@link #autoCheckDue}); from the settings anyone can, also
  * a debug build (that one would be replaced by the published APK).
  */
@@ -55,13 +58,15 @@ public final class Updater {
     private static final String RELEASES_URL = "https://api.github.com/repos/Luigik28/TeleStream/releases?per_page=30";
     private static final String PREFS = "telestream_update";
     private static final String KEY_LAST_CHECK = "last_check";
+    private static final String KEY_VERSION = "version";
+    private static final String KEY_JUST_UPDATED = "just_updated";
     /** Release builds look for a new version at most this often (after a check that worked). */
     private static final long AUTO_CHECK_EVERY_MS = 12 * 60 * 60 * 1000L;
     private static final int TIMEOUT_MS = 15_000;
     private static final Pattern VERSION_PATTERN = Pattern.compile("\\d+(\\.\\d+)*(-[0-9A-Za-z.]+)?");
 
     /** One at a time: checks and downloads. */
-    private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+    static final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private Updater() {}
 
@@ -105,6 +110,27 @@ public final class Updater {
         public void cancel() {
             cancelled = true;
         }
+    }
+
+    // ─── New version ──────────────────────────────────────────────────────────
+
+    /** From the Application: the first time a version runs, the APK it came from goes away. */
+    public static void onAppStart(Context context) {
+        String last = prefs(context).getString(KEY_VERSION, null);
+        if (VERSION.equals(last)) return;
+        prefs(context).edit().putString(KEY_VERSION, VERSION).putBoolean(KEY_JUST_UPDATED, last != null).apply();
+        Context app = context.getApplicationContext();
+        executor.execute(() -> {
+            File[] old = updateDir(app).listFiles();
+            if (old != null) for (File f : old) f.delete();
+        });
+    }
+
+    /** True once after an update, which may have happened without the user noticing. */
+    public static boolean takeJustUpdated(Context context) {
+        if (!prefs(context).getBoolean(KEY_JUST_UPDATED, false)) return false;
+        prefs(context).edit().remove(KEY_JUST_UPDATED).apply();
+        return true;
     }
 
     // ─── Check ────────────────────────────────────────────────────────────────
@@ -243,6 +269,8 @@ public final class Updater {
     @Nullable
     private static File downloadApk(Context context, Release release, Download download, DownloadListener listener) throws Exception {
         File dir = updateDir(context);
+        File ready = new File(dir, "TeleStream-" + release.version + ".apk");
+        if (release.sha256 != null && ready.isFile() && release.sha256.equals(sha256(ready))) return ready; // not installed yet
         File[] old = dir.listFiles();
         if (old != null) for (File f : old) f.delete(); // earlier downloads
         if (!dir.isDirectory() && !dir.mkdirs()) throw new UpdateException("Non riesco a salvare l'aggiornamento.");
@@ -333,7 +361,7 @@ public final class Updater {
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
@@ -364,6 +392,16 @@ public final class Updater {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) != -1) digest.update(buffer, 0, n);
+        }
+        return hex(digest.digest());
     }
 
     private static String hex(byte[] bytes) {

@@ -2,6 +2,8 @@ package org.telegram.messenger;
 
 import org.telegram.messenger.tv.BuildConfig;
 import org.telegram.tv.LogCleanup;
+import org.telegram.tv.update.SilentUpdate;
+import org.telegram.tv.update.Updater;
 
 public class ApplicationLoaderImpl extends ApplicationLoader {
     @Override
@@ -13,5 +15,7 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
     public void onCreate() {
         super.onCreate();
         LogCleanup.run(this);
+        Updater.onAppStart(this);
+        SilentUpdate.register(this);
     }
 }

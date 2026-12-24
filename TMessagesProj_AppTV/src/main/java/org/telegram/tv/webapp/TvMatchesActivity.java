@@ -21,6 +21,7 @@ import org.telegram.tv.activity.TvSettingsActivity;
 import org.telegram.tv.ui.Device;
 import org.telegram.tv.ui.MatchInfoLoader;
 import org.telegram.tv.ui.TeamLogoLoader;
+import org.telegram.tv.update.SilentUpdate;
 import org.telegram.tv.update.UpdateDialog;
 import org.telegram.tv.update.Updater;
 
@@ -165,9 +166,13 @@ public class TvMatchesActivity extends TvWebAppActivity {
 
     /**
      * New versions on GitHub (release builds, at most every 12 hours: see Updater): looked for
-     * when the list shows up, and offered there, never over a match.
+     * when the list shows up. Where Android allows it they install by themselves when the user
+     * leaves the app (SilentUpdate); otherwise they are offered on the list, never over a match.
      */
     private void onListShown() {
+        if (Updater.takeJustUpdated(this)) {
+            Toast.makeText(this, "TeleStream è stato aggiornato alla " + Updater.VERSION, Toast.LENGTH_LONG).show();
+        }
         if (pendingUpdate != null) {
             offerUpdate();
             return;
@@ -176,11 +181,21 @@ public class TvMatchesActivity extends TvWebAppActivity {
         updateCheckStarted = true;
         Updater.check((newer, failed) -> {
             if (failed) return; // offline: next time the app opens
+            if (newer != null && SilentUpdate.possible(this)) {
+                // Not marked as checked: until it's installed, every opening gets it ready again
+                SilentUpdate.prepare(this, newer);
+                return;
+            }
             Updater.markChecked(this);
             if (newer == null || isFinishing() || isDestroyed()) return;
             pendingUpdate = newer;
             if ("list".equals(scriptState)) offerUpdate();
         });
+    }
+
+    /** The list is on screen: no match playing or starting, not the original page. */
+    public boolean isShowingList() {
+        return tvKeys && "list".equals(scriptState);
     }
 
     private void offerUpdate() {

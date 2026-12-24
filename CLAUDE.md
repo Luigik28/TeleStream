@@ -202,6 +202,15 @@ sopra e account e impostazioni restano.
   un controllo riuscito, e propone l'aggiornamento solo sulla lista, mai
   durante una partita. In Impostazioni "Cerca aggiornamenti" (anche nella
   debug, che verrebbe sostituita dall'APK pubblicato) e la versione in basso
+- `SilentUpdate`: da Android 12, se TeleStream può installare app, l'app si
+  aggiorna senza la conferma di Android (`USER_ACTION_NOT_REQUIRED`). Quella
+  trovata da sola si scarica in silenzio e si installa quando l'utente lascia
+  l'app dalla lista o dalle impostazioni (HOME, BACK, TV spenta): mai durante
+  una partita o un accesso, perché installare chiude l'app. Alla riapertura
+  un messaggio dice la versione. Da "Cerca aggiornamenti" la domanda resta e
+  l'installazione è immediata. Se manca il permesso, Android è più vecchio, o
+  Android chiede comunque la conferma (`silent_refused_by`: quella versione
+  non riprova), si passa da `UpdateDialog` e dall'installazione di Android
 - `UpdateDialog`: la domanda ("Più tardi" / "Aggiorna"), il download con la
   barra (in `cache/update/`; controlla dimensione, SHA-256 del `digest` che
   GitHub dà per ogni asset e nome del pacchetto), poi l'installazione di
@@ -404,12 +413,16 @@ suoi pulsanti, con alternative per testo quando gli id non ci sono.
   cambio partita ancora in silenzio, audio riattivato). Non ancora: la
   striscia "Cambia partita" (serve più di una partita in diretta), la
   verifica del bot sul telefono, l'errore d'accesso, un tablet.
+- Aggiornamento senza conferme: provato sulla Sharp con una release che si
+  credeva la 1.1.9: uscita dalla lista con HOME e con BACK, uscita durante
+  una partita (non installa), "Cerca aggiornamenti", permesso tolto (torna il
+  popup). Non ancora: un telefono, la Sony, Android che chiede comunque
 - Aggiornamenti: provati sulla Sharp con una debug che si credeva più
   vecchia: controllo automatico sulla lista, dialogo, download, permesso
   per le app sconosciute, installazione della 1.1.0-beta pubblicata sopra,
   app riaperta con l'account ancora collegato; "Cerca aggiornamenti" con
-  l'ultima versione. Non ancora: un telefono, la release (R8), un download
-  interrotto o non valido.
+  l'ultima versione. Con la release (R8): dalla 1.1.0 alla 1.2.0 pubblicata.
+  Non ancora: un telefono, un download interrotto o non valido.
 - Errore di decodifica: provato sulla Sharp con errori finti lanciati dalla
   pagina (DevTools): la prova del decoder decodifica il fotogramma sul chip
   della TV (`OMX.MS.AVC.Decoder`), la partita riprovata parte; due errori
