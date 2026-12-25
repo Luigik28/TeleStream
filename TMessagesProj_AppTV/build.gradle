@@ -109,7 +109,7 @@ android {
         targetSdk 36
         // TeleStream's version, also Updater.VERSION: raise it before publishing a release.
         // versionCode stays the library's: it reads the kind of build from its last digit.
-        versionName "1.3.0-beta4"
+        versionName "1.3.0"
         versionCode Integer.parseInt(APP_VERSION_CODE)
         ndkVersion "27.2.12479018"
         multiDexEnabled true
