@@ -151,6 +151,13 @@ fa al posto suo quello che farebbe l'utente.
    profilo riletto da Telegram all'apertura (`users.getUsers` con
    `inputUserSelf`)
 
+**Niente avvisi dei messaggi** (`MessageAlerts`): la libreria notificherebbe i
+messaggi dell'account e ne metterebbe il numero sull'icona (visto su un POCO
+con Android 12; da 13 in su manca il permesso delle notifiche). All'avvio e in
+`TvMainActivity`, per ogni spazio: `dismissDate` al massimo, storie e
+`badgeNumber` spenti nelle preferenze `Notifications<n>`, solo su quel
+dispositivo; e via quello che era già comparso.
+
 **Info problemi** (`activity/ProblemsDialog`, dati in `Problems`): versione,
 dispositivo, Android, WebView, spazio libero, se si aggiorna da sola e gli
 ultimi 4 problemi con l'ora (i ripetuti contati), da fotografare e mandare.

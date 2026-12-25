@@ -25,6 +25,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.tv.BuildConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tv.MessageAlerts;
 import org.telegram.tv.Problems;
 import org.telegram.tv.bot.BotSession;
 import org.telegram.tv.bot.MessageParser;
@@ -109,6 +110,7 @@ public class TvMainActivity extends Activity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildUi();
+        MessageAlerts.clear(this, account);
 
         session = new BotSession(account, BOT_USERNAME, this);
         NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.didReceiveNewMessages);
